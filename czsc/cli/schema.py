@@ -7,6 +7,16 @@ import typer
 from czsc.cli import _io
 
 
+def _parameter_type(param) -> str:
+    # Typer 0.29 改用 bare_type()。保持旧 schema 的类型名称和可重复选项的元素类型。
+    if hasattr(param, "type"):
+        return getattr(param.type, "name", str(param.type))
+    name = param.bare_type()
+    if name.startswith("list[") and name.endswith("]"):
+        name = name[5:-1]
+    return {"str": "text", "bool": "boolean", "int": "integer"}.get(name, name)
+
+
 def _walk(cmd, prefix):
     out = []
     # 命令组（Group）有 commands 属性；叶子命令没有 —— 用 duck-typing 兼容
@@ -22,7 +32,7 @@ def _walk(cmd, prefix):
                 {
                     "name": p.name,
                     "opts": list(getattr(p, "opts", [])),
-                    "type": getattr(p.type, "name", str(p.type)),
+                    "type": _parameter_type(p),
                     "required": bool(p.required),
                     "is_flag": bool(getattr(p, "is_flag", False)),
                     "default": p.default if not callable(p.default) else None,

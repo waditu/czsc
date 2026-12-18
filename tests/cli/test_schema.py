@@ -16,3 +16,7 @@ def test_schema_json_lists_commands():
     assert "czsc backtest" in cmds
     entry = next(c for c in data if c["command"] == "czsc signals list")
     assert entry["params"]
+    analyze = next(c for c in data if c["command"] == "czsc analyze")
+    types = {p["name"]: p["type"] for p in analyze["params"]}
+    assert types["input"] == "text"
+    assert types["json_out"] == "boolean"

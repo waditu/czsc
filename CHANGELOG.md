@@ -17,6 +17,7 @@
 
 ### Added / Fixed
 
+- 修复 Typer 0.29 下 `czsc schema` 读取参数类型失败的问题，保持已有 JSON 类型名。
 - 恢复 `czsc.get_trading_dates(sdt, edt=None)`。离线 A 股日历覆盖 2010-01-01 至 2027-12-31，
   含首尾日期，越界查询抛出 `ValueError`。2027 年来自 Tushare `trade_cal` 的沪深两市快照。
 - Tushare 连接器恢复交易日查询。`risk_free_returns` 保留同一时区输入的本地午夜。
