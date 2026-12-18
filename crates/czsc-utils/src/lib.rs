@@ -12,7 +12,9 @@ pub mod errors;
 pub mod freq_data;
 pub mod monotonicity;
 pub mod resample;
+mod trading_dates;
 pub mod trading_time;
+pub use trading_dates::get_trading_dates;
 
 pub use monotonicity::monotonicity;
 pub use resample::resample_bars;

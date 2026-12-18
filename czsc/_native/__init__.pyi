@@ -5,6 +5,7 @@ import builtins
 import enum
 import numpy
 import numpy.typing
+import pandas
 import typing
 __all__ = [
     "BI",
@@ -35,6 +36,7 @@ __all__ = [
     "chip_distribution_triangle",
     "create_fake_bis",
     "format_standard_kline",
+    "get_trading_dates",
     "get_zs_seq",
     "is_bis_down",
     "is_bis_up",
@@ -1393,6 +1395,11 @@ def format_standard_kline(bars: typing.Sequence[RawBar]) -> builtins.list[RawBar
     Polars DataFrame 通过标准的 pyo3-polars / arrow 路径桥接；目前
     我们接受一个预构建好的 RawBar 列表，以避免在 D.A 阶段引入 polars/python 的耦合。
     完整的 DataFrame 入口会等到 Phase E/F 接入 polars Python 桥时再添加（详见 design doc §2.3）。
+    """
+
+def get_trading_dates(sdt: typing.Any, edt: typing.Optional[typing.Any] = None) -> builtins.list[pandas.Timestamp]:
+    r"""
+    返回闭区间内的 A 股交易日（按输入的本地日期取整），默认截止到今天。
     """
 
 def get_zs_seq(bis: typing.Sequence[BI]) -> builtins.list[ZS]:

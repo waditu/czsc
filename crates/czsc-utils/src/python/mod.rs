@@ -8,6 +8,36 @@ use pyo3_stub_gen::derive::gen_stub_pyfunction;
 
 use crate::bar_generator::BarGenerator;
 
+/// 返回闭区间内的 A 股交易日（按输入的本地日期取整），默认截止到今天。
+#[gen_stub_pyfunction]
+#[gen_stub(override_return_type(
+    type_repr = "builtins.list[pandas.Timestamp]",
+    imports = ("builtins", "pandas")
+))]
+#[pyfunction]
+#[pyo3(signature = (sdt, edt=None))]
+fn get_trading_dates<'py>(
+    py: Python<'py>,
+    sdt: &Bound<'py, PyAny>,
+    edt: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let timestamp = py.import("pandas")?.getattr("Timestamp")?;
+    let start = timestamp.call1((sdt,))?.call_method0("date")?.extract()?;
+    let end = match edt {
+        Some(value) => timestamp.call1((value,))?,
+        None => timestamp.call_method0("today")?,
+    }
+    .call_method0("date")?
+    .extract()?;
+    let days = crate::get_trading_dates(start, end)
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let result = pyo3::types::PyList::empty(py);
+    for day in days {
+        result.append(timestamp.call1((day,))?)?;
+    }
+    Ok(result.into_any())
+}
+
 /// `czsc.is_trading_time(dt, market="astock")` → bool。
 ///
 /// `dt` 视为 naive 的 Python `datetime`（不附带 tz）。契约详见
@@ -80,6 +110,7 @@ fn resample_bars(
 pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let utils = PyModule::new(py, "utils")?;
     utils.add_function(wrap_pyfunction!(is_trading_time, &utils)?)?;
+    utils.add_function(wrap_pyfunction!(get_trading_dates, &utils)?)?;
     utils.add_function(wrap_pyfunction!(freq_end_time, &utils)?)?;
     utils.add_function(wrap_pyfunction!(monotonicity, &utils)?)?;
     utils.add_function(wrap_pyfunction!(resample_bars, &utils)?)?;
@@ -89,6 +120,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     // 同时在顶层暴露一份，这样 `from czsc._native import *` 时
     // 规范名称可以直接可见（按 design doc §3.1）。
     parent.add_function(wrap_pyfunction!(is_trading_time, parent)?)?;
+    parent.add_function(wrap_pyfunction!(get_trading_dates, parent)?)?;
     parent.add_function(wrap_pyfunction!(freq_end_time, parent)?)?;
     parent.add_function(wrap_pyfunction!(monotonicity, parent)?)?;
     parent.add_function(wrap_pyfunction!(resample_bars, parent)?)?;

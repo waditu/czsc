@@ -26,6 +26,7 @@
     "ema",
     "format_standard_kline",
     "freq_end_time",
+    "get_trading_dates",
     "get_zs_seq",
     "is_bis_down",
     "is_bis_up",

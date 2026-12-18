@@ -85,6 +85,7 @@ pub use czsc_core::objects::{
 };
 
 pub use czsc_utils::bar_generator::BarGenerator;
+pub use czsc_utils::get_trading_dates;
 pub use czsc_utils::trading_time::is_trading_time;
 
 pub use czsc_trader::czsc_signals::CzscSignals;
