@@ -45,11 +45,11 @@ def test_runtime_installs_require_patched_urllib3():
     assert Version("2.8.0") in urllib3.specifier
 
 
-def test_release_102_workspace_and_exact_dependencies_are_consistent():
+def test_release_103_workspace_and_exact_dependencies_are_consistent():
     root = Path(__file__).resolve().parents[1]
     workspace = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]
     version = workspace["package"]["version"]
-    assert version == "1.0.2"
+    assert version == "1.0.3"
     internal = {
         name: dependency
         for name, dependency in workspace["dependencies"].items()
