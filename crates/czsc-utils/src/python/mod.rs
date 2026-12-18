@@ -21,21 +21,49 @@ fn get_trading_dates<'py>(
     sdt: &Bound<'py, PyAny>,
     edt: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let timestamp = py.import("pandas")?.getattr("Timestamp")?;
-    let start = timestamp.call1((sdt,))?.call_method0("date")?.extract()?;
+    _trading_date_index(py, sdt, edt, false)?.call_method0("tolist")
+}
+
+// DataFrame 调用方直接使用索引，避免每个交易日都跨 PyO3 创建 Timestamp 再拆回数组。
+#[gen_stub_pyfunction]
+#[gen_stub(override_return_type(type_repr = "pandas.DatetimeIndex", imports = ("pandas")))]
+#[pyfunction]
+#[pyo3(signature = (sdt, edt, *, preserve_tz=false))]
+fn _trading_date_index<'py>(
+    py: Python<'py>,
+    sdt: &Bound<'py, PyAny>,
+    edt: Option<&Bound<'py, PyAny>>,
+    preserve_tz: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    let pandas = py.import("pandas")?;
+    let timestamp = pandas.getattr("Timestamp")?;
+    let start = timestamp.call1((sdt,))?;
     let end = match edt {
         Some(value) => timestamp.call1((value,))?,
         None => timestamp.call_method0("today")?,
+    };
+    let tz = start.getattr("tz")?;
+    if preserve_tz && !tz.eq(end.getattr("tz")?)? {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "起止日期的时区必须一致",
+        ));
     }
-    .call_method0("date")?
-    .extract()?;
+    let start = start.call_method0("date")?.extract()?;
+    let end = end.call_method0("date")?.extract()?;
     let days = crate::get_trading_dates(start, end)
         .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
-    let result = pyo3::types::PyList::empty(py);
-    for day in days {
-        result.append(timestamp.call1((day,))?)?;
+    let offsets: Vec<_> = days
+        .into_iter()
+        .map(|d| (d - DateTime::UNIX_EPOCH.date_naive()).num_days())
+        .collect();
+    let array = py
+        .import("numpy")?
+        .call_method1("array", (offsets, "datetime64[D]"))?;
+    let index = pandas.call_method1("DatetimeIndex", (array,))?;
+    if preserve_tz && !tz.is_none() {
+        return index.call_method1("tz_localize", (tz,));
     }
-    Ok(result.into_any())
+    Ok(index)
 }
 
 /// `czsc.is_trading_time(dt, market="astock")` → bool。
@@ -111,6 +139,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let utils = PyModule::new(py, "utils")?;
     utils.add_function(wrap_pyfunction!(is_trading_time, &utils)?)?;
     utils.add_function(wrap_pyfunction!(get_trading_dates, &utils)?)?;
+    parent.add_function(wrap_pyfunction!(_trading_date_index, parent)?)?;
     utils.add_function(wrap_pyfunction!(freq_end_time, &utils)?)?;
     utils.add_function(wrap_pyfunction!(monotonicity, &utils)?)?;
     utils.add_function(wrap_pyfunction!(resample_bars, &utils)?)?;

@@ -9,11 +9,18 @@
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- `risk_free_returns`、`resample_to_daily(only_trade_date=True)` 以前按周一至周五推算，
+  现按 A 股交易日筛选。请求超出 2010–2027 年将抛出 `ValueError`，请在调用前检查起止日期。
+  需要自然日重采样时可使用 `only_trade_date=False`。`is_trading_time` 在日历范围内排除 A 股休市日。
+
+### Added / Fixed
+
 - 恢复 `czsc.get_trading_dates(sdt, edt=None)`。离线 A 股日历覆盖 2010-01-01 至 2027-12-31，
   含首尾日期，越界查询抛出 `ValueError`。2027 年来自 Tushare `trade_cal` 的沪深两市快照。
-- `risk_free_returns` 和 `resample_to_daily(only_trade_date=True)` 排除 A 股休市日，
-  Tushare 连接器可以重新查询交易日。`is_trading_time` 在快照内识别 A 股节假日，
-  范围外保留原有周时段规则。
+- Tushare 连接器恢复交易日查询。`risk_free_returns` 保留同一时区输入的本地午夜。
+  `is_trading_time` 在日历范围外保留原有周时段规则。
 
 ## [1.0.2] — 待发布
 

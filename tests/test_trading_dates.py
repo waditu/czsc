@@ -56,3 +56,16 @@ def test_daily_basic_skips_holidays(monkeypatch):
     client.daily_basic.return_value = pd.DataFrame({"trade_date": ["20270104"]})
     assert get_daily_basic("20270101", "20270104")["trade_date"].tolist() == ["20270104"]
     client.daily_basic.assert_called_once_with(trade_date="20270104")
+
+
+def test_risk_free_returns_preserves_local_midnight_and_timezone():
+    start = pd.Timestamp("2026-12-31 15:00", tz="Asia/Shanghai")
+    end = pd.Timestamp("2027-01-04 10:00", tz="Asia/Shanghai")
+    expected = pd.DataFrame({"date": [start.normalize(), end.normalize()]})
+    rates = czsc.risk_free_returns(start, end)
+    assert rates["date"].tolist() == expected["date"].tolist()
+    assert len(expected.merge(rates, on="date")) == 2
+    closed = czsc.risk_free_returns("2027-01-01 00:00+08:00", "2027-01-03 00:00+08:00")
+    assert closed.empty and closed["date"].dt.tz == pd.Timestamp("2027-01-01 00:00+08:00").tz
+    with pytest.raises((TypeError, ValueError)):
+        czsc.risk_free_returns(start, end.tz_localize(None))

@@ -1330,6 +1330,8 @@ class Market(enum.Enum):
 
     def __new__(cls, ob: typing.Any) -> Market: ...
 
+def _trading_date_index(sdt: typing.Any, edt: typing.Optional[typing.Any], *, preserve_tz: builtins.bool = False) -> pandas.DatetimeIndex: ...
+
 def check_bi(bars: typing.Sequence[NewBar], min_bi_len: builtins.int = 0) -> typing.Optional[BI]:
     r"""
     对 `analyze::utils::check_bi` 的 Python 友好的薄 wrapper。

@@ -7,7 +7,7 @@ describe: 交易相关的工具函数
 
 import pandas as pd
 
-from czsc._native import get_trading_dates as _get_trade_dates
+from czsc._native import _trading_date_index
 
 
 def risk_free_returns(start_date="20180101", end_date="20210101", year_returns=0.03):
@@ -16,13 +16,15 @@ def risk_free_returns(start_date="20180101", end_date="20210101", year_returns=0
     创建一个 Pandas DataFrame，包含两列："date" 和 "returns"。"date" 列包含从 trade_dates 获取的所有交易日期，
     "returns" 列包含无风险收益率序列，计算方法是将年化收益率（year_returns）除以 252（一年的交易日数量，假设为每周 5 天）
 
+    同一时区的起止日期保留该时区。范围限 2010–2027 年，越界抛出 ValueError。
+
     :param start_date: 起始日期
     :param end_date: 截止日期
     :param year_returns: 年化收益率
     :return: pd.DataFrame
     """
-    trade_dates = _get_trade_dates(start_date, end_date)
-    df = pd.DataFrame({"date": pd.DatetimeIndex(trade_dates), "returns": year_returns / 252})
+    trade_dates = _trading_date_index(start_date, end_date, preserve_tz=True)
+    df = pd.DataFrame({"date": trade_dates, "returns": year_returns / 252})
     return df
 
 
@@ -131,7 +133,7 @@ def resample_to_daily(df: pd.DataFrame, sdt=None, edt=None, only_trade_date=True
     edt = df["dt"].max() if not edt else pd.to_datetime(edt)
 
     # 创建日期序列
-    trade_dates = _get_trade_dates(sdt, edt) if only_trade_date else pd.date_range(sdt, edt, freq="D").tolist()
+    trade_dates = _trading_date_index(sdt, edt) if only_trade_date else pd.date_range(sdt, edt, freq="D")
     trade_dates = pd.DataFrame({"date": trade_dates})
     trade_dates["date"] = pd.to_datetime(trade_dates["date"]).astype("datetime64[ns]")
     trade_dates = trade_dates.sort_values("date", ascending=True).reset_index(drop=True)
