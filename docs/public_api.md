@@ -68,7 +68,8 @@
 | `check_bi` | 检查两个分型之间是否构成笔 | `crates/czsc-core/src/analyze.rs` → `czsc._native.check_bi` | `FX`, `BI`, `NewBar` |
 | `remove_include` | 去除 K 线包含关系 | `crates/czsc-core/src/analyze.rs` → `czsc._native.remove_include` | `RawBar`, `NewBar` |
 | `freq_end_time` | 计算指定周期的 K 线结束时间 | `crates/czsc-core/src/utils.rs` → `czsc._native.freq_end_time` | `Freq` |
-| `is_trading_time` | 判断给定时间是否为交易时间 | `crates/czsc-core/src/utils.rs` → `czsc._native.is_trading_time` | `Freq` |
+| `get_trading_dates` | 查询闭区间内的 A 股交易日，覆盖 2010–2027，越界抛出 `ValueError` | `crates/czsc-utils/src/trading_dates.rs` → `czsc._native.get_trading_dates` | 内置日历 |
+| `is_trading_time` | 判断交易时段，A 股在快照范围内排除休市日 | `crates/czsc-utils/src/trading_time.rs` → `czsc._native.is_trading_time` | `Freq` |
 | `parse_signal_doc` | 解析信号函数的文档字符串 | `crates/czsc-signals/` → `czsc._native.parse_signal_doc` | `ParsedSignalDoc` |
 
 ---
@@ -221,11 +222,11 @@ Rust 实现，位于 `crates/czsc-ta/`，通过 `czsc._native.ta.*` 暴露，顶
 
 | API | 用途 | 实现位置 | 内部依赖 |
 |-----|------|----------|----------|
-| `risk_free_returns` | 创建无风险收益率序列 | `czsc/utils/trade.py:17` | `_get_trade_dates`（内部函数） |
+| `risk_free_returns` | 创建无风险收益率序列 | `czsc/utils/trade.py:17` | `get_trading_dates` |
 | `update_nxb` | 计算并添加后 N 根 bar 的累计收益列 | `czsc/utils/trade.py:33` | 无（纯 pandas） |
 | `update_bbars` | 计算并添加前 N 根 bar 的累计收益列 | `czsc/utils/trade.py:67` | 无（纯 pandas） |
 | `update_tbars` | 计算带 Event 方向信息的未来收益 | `czsc/utils/trade.py:89` | 无（纯 pandas） |
-| `resample_to_daily` | 将非日线数据转换为日线数据 | `czsc/utils/trade.py:110` | `_get_trade_dates`（内部函数） |
+| `resample_to_daily` | 将非日线数据转换为日线数据 | `czsc/utils/trade.py:110` | `get_trading_dates` |
 | `adjust_holding_weights` | 按固定持仓周期调整权重 | `czsc/utils/trade.py:161` | 无（纯 pandas） |
 
 ---

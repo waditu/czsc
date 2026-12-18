@@ -8,6 +8,64 @@ use pyo3_stub_gen::derive::gen_stub_pyfunction;
 
 use crate::bar_generator::BarGenerator;
 
+/// 返回闭区间内的 A 股交易日（按输入的本地日期取整），默认截止到今天。
+#[gen_stub_pyfunction]
+#[gen_stub(override_return_type(
+    type_repr = "builtins.list[pandas.Timestamp]",
+    imports = ("builtins", "pandas")
+))]
+#[pyfunction]
+#[pyo3(signature = (sdt, edt=None))]
+fn get_trading_dates<'py>(
+    py: Python<'py>,
+    sdt: &Bound<'py, PyAny>,
+    edt: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    _trading_date_index(py, sdt, edt, false)?.call_method0("tolist")
+}
+
+// DataFrame 调用方直接使用索引，避免每个交易日都跨 PyO3 创建 Timestamp 再拆回数组。
+#[gen_stub_pyfunction]
+#[gen_stub(override_return_type(type_repr = "pandas.DatetimeIndex", imports = ("pandas")))]
+#[pyfunction]
+#[pyo3(signature = (sdt, edt, *, preserve_tz=false))]
+fn _trading_date_index<'py>(
+    py: Python<'py>,
+    sdt: &Bound<'py, PyAny>,
+    edt: Option<&Bound<'py, PyAny>>,
+    preserve_tz: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    let pandas = py.import("pandas")?;
+    let timestamp = pandas.getattr("Timestamp")?;
+    let start = timestamp.call1((sdt,))?;
+    let end = match edt {
+        Some(value) => timestamp.call1((value,))?,
+        None => timestamp.call_method0("today")?,
+    };
+    let tz = start.getattr("tz")?;
+    if preserve_tz && !tz.eq(end.getattr("tz")?)? {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "起止日期的时区必须一致",
+        ));
+    }
+    let start = start.call_method0("date")?.extract()?;
+    let end = end.call_method0("date")?.extract()?;
+    let days = crate::get_trading_dates(start, end)
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let offsets: Vec<_> = days
+        .into_iter()
+        .map(|d| (d - DateTime::UNIX_EPOCH.date_naive()).num_days())
+        .collect();
+    let array = py
+        .import("numpy")?
+        .call_method1("array", (offsets, "datetime64[D]"))?;
+    let index = pandas.call_method1("DatetimeIndex", (array,))?;
+    if preserve_tz && !tz.is_none() {
+        return index.call_method1("tz_localize", (tz,));
+    }
+    Ok(index)
+}
+
 /// `czsc.is_trading_time(dt, market="astock")` → bool。
 ///
 /// `dt` 视为 naive 的 Python `datetime`（不附带 tz）。契约详见
@@ -80,6 +138,8 @@ fn resample_bars(
 pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let utils = PyModule::new(py, "utils")?;
     utils.add_function(wrap_pyfunction!(is_trading_time, &utils)?)?;
+    utils.add_function(wrap_pyfunction!(get_trading_dates, &utils)?)?;
+    parent.add_function(wrap_pyfunction!(_trading_date_index, parent)?)?;
     utils.add_function(wrap_pyfunction!(freq_end_time, &utils)?)?;
     utils.add_function(wrap_pyfunction!(monotonicity, &utils)?)?;
     utils.add_function(wrap_pyfunction!(resample_bars, &utils)?)?;
@@ -89,6 +149,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     // 同时在顶层暴露一份，这样 `from czsc._native import *` 时
     // 规范名称可以直接可见（按 design doc §3.1）。
     parent.add_function(wrap_pyfunction!(is_trading_time, parent)?)?;
+    parent.add_function(wrap_pyfunction!(get_trading_dates, parent)?)?;
     parent.add_function(wrap_pyfunction!(freq_end_time, parent)?)?;
     parent.add_function(wrap_pyfunction!(monotonicity, parent)?)?;
     parent.add_function(wrap_pyfunction!(resample_bars, parent)?)?;

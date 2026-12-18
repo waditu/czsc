@@ -82,6 +82,30 @@ def get_daily_basic(sdt="20100101", edt="20240101"):
     edt = pd.to_datetime(edt)
 
     dates = czsc.get_trading_dates(sdt, edt)
+    if not dates:
+        # 休市区间不请求接口，保留 daily_basic 的默认字段供下游拼接。
+        return pd.DataFrame(
+            columns=[
+                "ts_code",
+                "trade_date",
+                "close",
+                "turnover_rate",
+                "turnover_rate_f",
+                "volume_ratio",
+                "pe",
+                "pe_ttm",
+                "pb",
+                "ps",
+                "ps_ttm",
+                "dv_ratio",
+                "dv_ttm",
+                "total_share",
+                "float_share",
+                "free_share",
+                "total_mv",
+                "circ_mv",
+            ]
+        )
     rows = []
     for date in tqdm(dates, desc="获取全市场A股的每日指标"):
         try:

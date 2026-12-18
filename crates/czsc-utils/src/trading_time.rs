@@ -26,7 +26,8 @@ pub fn is_trading_time(dt: NaiveDateTime, market: &str) -> bool {
     match market {
         "crypto" => true,
         "astock" => {
-            if !is_weekday(&dt) {
+            // 快照外保留原有的常规周时段判断。
+            if !crate::trading_dates::is_open(dt.date()).unwrap_or_else(|| is_weekday(&dt)) {
                 return false;
             }
             let m = minute_of_day(&dt);
