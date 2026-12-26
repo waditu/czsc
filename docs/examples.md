@@ -11,11 +11,11 @@
 # 普通脚本
 uv run python docs/examples/01_quick_start.py
 
-# HTML 可视化脚本（生成自包含 HTML，浏览器直接打开）
+# HTML 可视化脚本（默认联网加载图表库）
 uv run python docs/examples/13_lightweight_charts_html.py
 ```
 
-> **统一产物目录**：03/07/08/09 这类有落盘产物的脚本，全部把输出写到
+> **统一产物目录**：07、13、14、15 等有落盘产物的脚本，全部把输出写到
 > `docs/examples/_output/`（HTML 报告、parquet、Position JSON 等）。
 > 该目录已在仓库 `.gitignore` 中忽略，无需手工清理；要重置只需 `rm -rf docs/examples/_output`。
 
@@ -49,7 +49,7 @@ uv run python docs/examples/13_lightweight_charts_html.py
               ┌──────────────┴──────────────┐
               ▼                             ▼
        WeightBacktest                 plot_*绘图
-       （时序/截面）                    （离线 HTML）
+       （时序/截面）                    （浏览器看图）
 ```
 
 ---
@@ -77,18 +77,18 @@ uv run python docs/examples/13_lightweight_charts_html.py
 | 06 | [`06_event_position.py`](./examples/06_event_position.py) | `Event` · `Position` · `Operate` · `Event.is_match` | 信号 → 事件（all/any/not 逻辑组合） → 持仓 |
 | 07 | [`07_strategy_backtest.py`](./examples/07_strategy_backtest.py) | `CzscStrategyBase` · `tactic.backtest` · `tactic.replay` · `tactic.save_positions` | 完整的策略类定义 + 内存回测 + 落盘回放 + 持仓序列化（产物：`_output/07_strategy_backtest/`） |
 
-### 第四组：回测与离线可视化
+### 第四组：回测与报告
 
 | #  | 文件 | 核心 API | 你将学到 |
 |----|------|----------|----------|
 | 08 | [`08_weight_backtest.py`](./examples/08_weight_backtest.py) | `WeightBacktest` · `daily_performance` · `top_drawdowns` | 时序权重回测的完整链路 + 核心绩效指标 |
 | 13 | [`13_event_weight_backtest.py`](./examples/13_event_weight_backtest.py) | `CzscStrategyBase.backtest` · `wbt.generate_backtest_report` | 从 `Event` 出发的策略回测 + 一键生成 HTML 报告（single / multi-event） |
 
-### 第五组：lightweight-charts HTML（自包含交互看图）
+### 第五组：lightweight-charts HTML（交互看图）
 
 | #  | 文件 | 关键 API | 你将看到 |
 |----|------|----------|----------|
-| 13 | [`13_lightweight_charts_html.py`](./examples/13_lightweight_charts_html.py) | `plot_czsc` · `plot_czsc_trader` | 缠论 K 线 + 多周期联立，自包含 HTML（无需服务端） |
+| 13 | [`13_lightweight_charts_html.py`](./examples/13_lightweight_charts_html.py) | `plot_czsc` · `plot_czsc_trader` | 缠论 K 线 + 多周期联立，HTML（默认从 CDN 加载图表库） |
 | 15 | [`15_lightweight_signals_html.py`](./examples/15_lightweight_signals_html.py) | `plot_czsc_signals` | 信号叠加版本，含 signal timeline + tooltip |
 
 ### 第六组：真实数据研究（需 `TUSHARE_TOKEN`）
@@ -115,20 +115,20 @@ uv run python docs/examples/13_lightweight_charts_html.py
 | 拿到模拟 K 线 / 权重数据 | `czsc.mock.generate_symbol_kines` / `generate_klines_with_weights` | 01, 08 |
 | 转 DataFrame → RawBar | `czsc.format_standard_kline` | 01 |
 | 跑缠论分析 | `czsc.CZSC(bars)` | 01, 02 |
-| 多周期 K 线合成 | `czsc.BarGenerator` | 04, 11 |
+| 多周期 K 线合成 | `czsc.BarGenerator` | 04, 13 |
 | 单次批量计算信号 | `czsc.generate_czsc_signals` | 05 |
-| 实盘流式信号计算 | `czsc.CzscSignals` + `update_signals(bar)` | 05, 11 |
+| 实盘流式信号计算 | `czsc.CzscSignals` + `update_signals(bar)` | 05 |
 | 信号字符串 → 配置 | `czsc.get_signals_config` / `get_signals_freqs` | 05, 06 |
 | 事件逻辑组合 | `czsc.Event(signals_all/any/not)` | 06 |
 | 完整持仓策略 | `czsc.Position` / `czsc.CzscStrategyBase` | 06, 07 |
-| 多级别交易决策 | `czsc.CzscTrader` | 11 |
+| 多级别交易决策 | `czsc.CzscTrader` | 13, 17 |
 | 内存回测 | `tactic.backtest(bars)` 或 `czsc.run_research` | 07 |
 | 落盘回放 | `tactic.replay(bars, res_path)` 或 `czsc.run_replay` | 07 |
 | 持仓序列化 | `Position.dump` / `tactic.save_positions` / `CzscJsonStrategy` | 07 |
-| 权重回测 | `czsc.WeightBacktest`（来自 wbt） | 08, 12 |
+| 权重回测 | `czsc.WeightBacktest`（来自 wbt） | 08, 13, 18 |
 | 绩效指标 | `czsc.daily_performance` / `top_drawdowns` | 08 |
 | 后验时段标记 | `czsc.mark_cta_periods` / `mark_volatility` | — |
-| 离线 K 线绘图 | `czsc.utils.plotting.lightweight.plot_czsc{,_trader,_signals}` | 13, 15 |
+| K 线绘图 | `czsc.utils.plotting.lightweight.plot_czsc{,_trader,_signals}` | 13, 15 |
 | 回测 HTML 报告 | `wbt.generate_backtest_report` | 13 |
 
 ---
@@ -152,9 +152,9 @@ uv run python docs/examples/13_lightweight_charts_html.py
    ↓
 [08] 把 trader / replay 输出的权重做 WeightBacktest 精细回测
    ↓
-[09] 配合 EDA 工具（如 mark_cta_periods）做切片分析
+可选：配合后验工具（如 mark_cta_periods）做切片分析
    ↓
-[13/15] 生成自包含 HTML 报告分享给协作者
+[13/15] 生成 HTML 图表分享给协作者
 ```
 
 ### 3.2 "看盘 / Demo" 工作流
@@ -162,9 +162,7 @@ uv run python docs/examples/13_lightweight_charts_html.py
 ```
 [01] 跑通 mock 数据 → CZSC
    ↓
-[03] 离线生成一份 HTML 看图（plotly）
-   ↓
-[13/15] lightweight-charts 自包含 HTML，浏览器直接打开
+[13/15] 生成 lightweight-charts HTML，浏览器打开查看
 ```
 
 ---
@@ -174,7 +172,7 @@ uv run python docs/examples/13_lightweight_charts_html.py
 ### 4.1 数据格式约定
 
 - **K 线 DataFrame** 必须包含列：`dt / symbol / open / close / high / low / vol / amount`
-  （`czsc.mock.generate_symbol_kines` 返回的就是该 schema）。
+  （`czsc.mock.generate_symbol_kines` 返回的就是该 schema）。`format_standard_kline` 每次调用按输入行从 0 编号，不使用 DataFrame 索引。
 - **权重 DataFrame** 必须包含列：`dt / symbol / weight / price`，`weight ∈ [-1, 1]`
   （>0 多头，<0 空头，0 空仓）；用于 `WeightBacktest`。
 - **信号字符串** 格式：`"{freq}_{key2}_{key3}_{v1}_{v2}_{v3}_{score}"`
@@ -183,7 +181,7 @@ uv run python docs/examples/13_lightweight_charts_html.py
 
 ### 4.2 信号函数命名
 
-- Rust 端注册的信号函数名是简短形式；`#[signal]` 宏自动注册，不再使用 `V<yyMMdd>` 版本后缀，
+- 使用 `#[signal]` 宏注册的完整名称，保留版本标记，
   例如：`cxt_bi_status_V230101`、`bar_zdt_V230331`、`tas_ma_base_V221101`。
 - 完整列表：`czsc._native.signals.bar.list_signal_names()`
   （`bar / cxt / tas / vol / pressure / obv / cvolp` 七个子模块入口都返回**全集**）。
@@ -217,7 +215,7 @@ uv run python docs/examples/13_lightweight_charts_html.py
 
 ## 5. 可视化兼容性提示
 
-> 可视化统一使用 `czsc.utils.plotting.*`（plotly + HTML）或 `czsc.utils.plotting.lightweight.*`（lightweight-charts）。
+> 缠论图表使用 `czsc.utils.plotting.lightweight`，默认通过 CDN 加载图表库；权重回测报告使用 `wbt.generate_backtest_report`。
 
 ---
 
@@ -226,5 +224,5 @@ uv run python docs/examples/13_lightweight_charts_html.py
 - 顶层 API 列表：`czsc/__init__.py` 的 `__all__`
 - 类型 stub：`czsc/_native/__init__.pyi`（Rust 扩展的完整类型声明）
 - 信号开发规范：[飞书文档 - 信号函数编写规范](https://s0cqcxuy3p.feishu.cn/wiki/wikcnCFLLTNGbr2THqo7KtWfBkd)
-- WeightBacktest 工具集：见 [czsc-weight-backtest skill](../../) 与 wbt 包文档
+- WeightBacktest 工具集：见 [权重回测示例](./examples/08_weight_backtest.py) 与 wbt 包文档
 - CLAUDE.md：项目整体设计与最佳实践

@@ -38,7 +38,7 @@ CZSC（缠中说禅技术分析工具）是基于缠中说禅理论的综合性�
 ### UV 包管理 (项目使用UV管理依赖)
 ```bash
 # 同步依赖并安装开发工具（仅在 pyproject.toml / uv.lock 变更时跑）
-uv sync --extra dev
+uv sync --extra test
 
 # 安装所有依赖组合
 uv sync --extra all
@@ -47,10 +47,10 @@ uv sync --extra all
 uv run --no-sync pytest
 
 # 运行指定测试文件
-uv run --no-sync pytest tests/test_analyze.py -v
+uv run --no-sync pytest tests/unit/test_data_integrity.py -v
 
 # 运行单个测试函数
-uv run --no-sync pytest tests/test_analyze.py::test_czsc_basic -v
+uv run --no-sync pytest tests/unit/test_data_integrity.py::test_multi_symbol_bp_scaled_only_once -v
 
 # 带覆盖率的测试
 uv run --no-sync pytest --cov=czsc
@@ -81,7 +81,7 @@ uv run --no-sync ruff check czsc/ tests/
    - 由 `crates/czsc-python` 通过 `maturin` 打包，扩展模块名 `czsc._native`
    - 暴露 `CZSC / FX / BI / ZS / RawBar / NewBar / Freq / Mark / Direction / Operate / Signal / Event / Position / BarGenerator` 等核心类型
    - 暴露 `check_bi / check_fx / check_fxs / remove_include / freq_end_time / is_trading_time` 等工具函数
-   - 暴露 220+ 信号函数（Python 端 7 个子模块：bar/cvolp/cxt/obv/pressure/tas/vol；底层 `crates/czsc-signals/src/` 有 22 个 .rs 源文件，可用 `ls crates/czsc-signals/src/` 自查最新清单）
+   - 暴露 220+ 信号函数（Python 端 7 个子模块：bar/cvolp/cxt/obv/pressure/tas/vol；底层 `crates/czsc-signals/src/` 包含各信号模块，可用 `ls crates/czsc-signals/src/` 自查最新清单）
    - 暴露 `czsc._native.ta.*`（Rust TA 算子，供信号函数内部使用；本次清理 起 Python 端不再暴露 `czsc.ta` 顶层 alias）
    - **不存在 Python 回退**：核心分析统一由 Rust 实现。
 
@@ -96,7 +96,7 @@ uv run --no-sync ruff check czsc/ tests/
    - `optimize.py` 已于 2026-05-17 PR-C `git mv` 到 `czsc/utils/optimize.py`（职责更贴近 utils）；调用方请用 `from czsc.utils.optimize import OpensOptimize, ExitsOptimize, CzscOpenOptimStrategy, CzscExitOptimStrategy`
 
 4. **`czsc/_native.signals`** - 信号函数（Rust 实现，通过 PyO3 暴露）：
-   - Python 端暴露 7 个子模块（bar/cvolp/cxt/obv/pressure/tas/vol）；底层 `crates/czsc-signals/src/` 有 22 个 .rs 源文件，自查命令：`ls crates/czsc-signals/src/`
+   - Python 端暴露 7 个子模块（bar/cvolp/cxt/obv/pressure/tas/vol）；底层 `crates/czsc-signals/src/` 包含各信号模块，自查命令：`ls crates/czsc-signals/src/`
    - 原 `czsc/signals/` Python 命名空间层已在 Phase J **彻底删除**
    - 通过 `czsc.traders.generate_czsc_signals` 等接口调用信号
    - 信号解析 API：`get_signals_config` / `get_signals_freqs`（`czsc.traders`）
@@ -107,8 +107,8 @@ uv run --no-sync ruff check czsc/ tests/
    - `data/client.py`：统一数据客户端接口
    - TA 算子由 Rust `czsc._native.ta` 提供（信号内部依赖），顶层别名 `czsc.{ema,sma,rolling_rank,boll_positions,ultimate_smoother}` 保留；仪表盘场景的 MACD（×2 约定）已下沉为 `czsc/utils/plotting/_macd.py` 私有辅助
    - `trade.py`：交易工具
-   - `plotting/{kline,weight}.py` + `plotting/lightweight/`：plotly 单周期 K 线 + 权重时序图 / lightweight-charts 自包含 HTML
-   - 已删除：`bar_generator.py` / `bi_info.py`（Rust 已实现）、`st_components.py` / `echarts_*` / `pdf_report` / `html_report_builder` / `word_writer` / `signal_analyzer` / `crypto/` / `czsc/svc/` / `plotting/backtest.py` / `plotting/common.py`（本次清理 删除 Streamlit 组件库与回测可视化函数；迁移详见 `docs/migration/cleanup-non-czsc-core.md`）
+   - `plotting/lightweight/`：单周期 K 线、多周期联立与信号叠加 HTML
+   - 已删除：`bar_generator.py` / `bi_info.py`（Rust 已实现）、`st_components.py` / `echarts_*` / `pdf_report` / `html_report_builder` / `word_writer` / `signal_analyzer` / `crypto/` / `czsc/svc/` / `plotting/backtest.py` / `plotting/common.py`（本次清理 删除 Streamlit 组件库与回测可视化函数；迁移详见 `docs/MIGRATION_NOTES.md`）
 
 7. **`czsc/connectors/`** - 数据源连接器：
    - 支持天勤、Tushare、CCXT 等多个数据源
@@ -131,7 +131,7 @@ CZSC 支持使用 `CzscTrader` 类进行多级别联立分析，可同时分析�
 - 行长度：120字符（在 pyproject.toml 中配置）
 - 适当使用类型提示
 - 遵循代码库中现有的命名约定
-- 信号函数通过 `#[signal]` 宏在 Rust 端自动注册到 `SIGNAL_REGISTRY`，命名遵循 Rust 模块约定，不再使用历史上的 `V<yyMMdd>` 版本后缀
+- 信号函数通过 `#[signal]` 宏在 Rust 端自动注册到 `SIGNAL_REGISTRY`，注册名与版本标记须符合 `docs/signal_contracts.md`
 - **代码质量原则**：
   - **DRY（Don't Repeat Yourself）**: 提取重复代码为辅助函数
   - **KISS（Keep It Simple）**: 保持函数简洁，职责单一
@@ -144,7 +144,7 @@ CZSC 支持使用 `CzscTrader` 类进行多级别联立分析，可同时分析�
 - 信号函数应遵循飞书文档中的规范说明
 - 信号函数由 Rust 实现，位于 `crates/czsc-signals/` 中
 - 原 Python 版 `czsc/signals/` 已彻底删除（Phase J）；新增信号需在 Rust 侧开发
-- 信号解析公共 API：`get_signals_config(signals_seq)` / `get_signals_freqs(signals_seq)`（来自 `czsc.traders`）
+- 信号解析公共 API：`get_signals_config(signals_seq)` / `get_signals_freqs(signals_config)`（来自 `czsc.traders`）
 - 直接使用上述两个函数解析信号配置。
 
 ### 数据处理最佳实践
@@ -176,8 +176,8 @@ czsc_obj = CZSC(bars)
 
 - **权重回测报告**：`wbt.generate_backtest_report(dfw, ...)` 生成自包含 HTML（参见 `docs/examples/13_event_weight_backtest.py`）
 - **缠论 + 多周期联立**：`czsc.utils.plotting.lightweight.plot_czsc{,_trader,_signals}` 输出 lightweight-charts HTML
-- **单周期 K 线 + 缠论结构**：`czsc.utils.plotting.kline.KlineChart` / `plot_czsc_chart`
-- **自定义统计图**：直接用 `plotly.express` / `plotly.graph_objects`，迁移示例见 `docs/migration/cleanup-non-czsc-core.md`
+- **单周期 K 线 + 缠论结构**：`czsc.utils.plotting.lightweight.plot_czsc`
+- **自定义统计图**：直接用 `plotly.express` / `plotly.graph_objects`，另见 `docs/MIGRATION_NOTES.md`
 
 ### 依赖管理（UV配置）
 - 核心运行时依赖定义在 `pyproject.toml` 的 `[project.dependencies]` 中
@@ -202,15 +202,12 @@ czsc_obj = CZSC(bars)
 - 监控大小：`czsc.get_dir_size(czsc.home_path)`
 - 当缓存超过1GB时 `czsc.welcome()` 会显示清理提示
 
-## 可视化（Plotly + HTML）
+## 可视化（HTML）
 
-所有可视化统一由 plotly 实现，输出方式：
+- `czsc.utils.plotting.lightweight.plot_czsc{,_trader,_signals}`：单周期、多周期联立与信号叠加，默认通过 CDN 加载图表库。
+- 权重回测图表使用 `wbt.generate_backtest_report`，自定义权重时序图可直接使用 Plotly。
 
-- `czsc.utils.plotting.kline.KlineChart` / `plot_czsc_chart`：单周期 K 线 + 缠论结构（plotly Figure，可 `fig.show()` 或写 HTML）
-- `czsc.utils.plotting.weight.*`：权重时序图（plotly）
-- `czsc.utils.plotting.lightweight.plot_czsc{,_trader,_signals}`：lightweight-charts 自包含 HTML，多周期联立 + 信号叠加
-
-使用 `plot_czsc`、`plot_czsc_trader` 或 `plot_czsc_signals` 生成自包含 HTML 后，可直接在浏览器中打开。
+使用 `plot_czsc`、`plot_czsc_trader` 或 `plot_czsc_signals` 生成 HTML 后，可直接在浏览器中打开。
 
 ## Rust/Python 混合架构
 
@@ -244,8 +241,8 @@ czsc_obj = CZSC(bars)
 
 ### 信号函数体系（`czsc._native.signals`）
 - 信号函数由 Rust 实现，通过 PyO3 暴露为 `czsc._native.signals.*`
-- Python 端暴露 7 个子模块（bar/cvolp/cxt/obv/pressure/tas/vol）；底层 `crates/czsc-signals/src/` 有 22 个 .rs 源文件，自查命令：`ls crates/czsc-signals/src/`
-- 注册机制：`#[signal]` 宏自动注册到 `SIGNAL_REGISTRY`，不再使用 `V<yyMMdd>` 版本后缀
+- Python 端暴露 7 个子模块（bar/cvolp/cxt/obv/pressure/tas/vol）；底层 `crates/czsc-signals/src/` 包含各信号模块，自查命令：`ls crates/czsc-signals/src/`
+- 注册机制：`#[signal]` 宏自动注册到 `SIGNAL_REGISTRY`，使用带版本标记的注册名
 - 原 Python `czsc/signals/` 目录已彻底删除（Phase J）
 - 信号配置解析：`get_signals_config` / `get_signals_freqs`（`czsc.traders`），底层调用 Rust 端 `derive_signals_config` / `derive_signals_freqs`
 
@@ -254,7 +251,7 @@ czsc_obj = CZSC(bars)
 - `mark_cta_periods`: 标记 CTA 最易/最难赚钱时间段（PR-B 拆到 `czsc/utils/`）
 - `mark_volatility`: 标记高/低波动率时间段（PR-B 拆到 `czsc/utils/`）
 
-> 其余历史函数 `weights_simple_ensemble` / `cal_trade_price` / `cal_yearly_days` / `turnover_rate` 已于 PR-A 二阶段清理中删除；迁移说明见 [`docs/migration/cleanup-non-czsc-core.md`](docs/migration/cleanup-non-czsc-core.md)。
+> 其余历史函数 `weights_simple_ensemble` / `cal_trade_price` / `cal_yearly_days` / `turnover_rate` 已于 PR-A 二阶段清理中删除。
 
 ## 重要文档和资源
 

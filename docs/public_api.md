@@ -3,7 +3,7 @@
 > 本文档列出 `czsc` 包通过 `__all__` 暴露给用户的所有公开 API，按功能分类。
 > 每个 API 标注：用途说明、真正的功能实现位置、依赖的内部函数/模块。
 >
-> 生成日期：2026-05-24 | 基于 `czsc/__init__.py` 中 `__all__` 列表
+> 核对日期：2026-12-26 | 基于 `czsc/__init__.py` 中 `__all__` 列表
 
 ---
 
@@ -35,27 +35,27 @@
 
 ## 1. 缠论核心类型（Rust 实现）
 
-所有核心类型由 Rust crate `czsc-core` 实现，通过 `czsc-python`（PyO3）暴露为 `czsc._native.*`，
+核心类型由 `czsc-core` 实现，`BarGenerator` 位于 `czsc-utils`，通过 `czsc-python`（PyO3）暴露为 `czsc._native.*`，
 顶层 `czsc` 命名空间做 re-export。
 
 | API | 用途 | 实现位置 | 内部依赖 |
 |-----|------|----------|----------|
-| `CZSC` | 缠论分析主对象，管理原始 K 线、分型、笔列表 | `crates/czsc-core/src/czsc.rs` → `czsc._native.CZSC` | `RawBar`, `NewBar`, `FX`, `BI`, `check_fx`, `check_bi`, `remove_include` |
-| `RawBar` | 原始 K 线数据结构 | `crates/czsc-core/src/bar.rs` → `czsc._native.RawBar` | `Freq` |
-| `NewBar` | 去包含关系后的 K 线数据结构 | `crates/czsc-core/src/bar.rs` → `czsc._native.NewBar` | `RawBar` |
-| `FX` | 分型（顶分型/底分型）数据结构 | `crates/czsc-core/src/fx.rs` → `czsc._native.FX` | `NewBar`, `Mark` |
-| `BI` | 笔数据结构，包含力度、R²、斜率等统计量 | `crates/czsc-core/src/bi.rs` → `czsc._native.BI` | `FX`, `NewBar`, `Direction`, `FakeBI` |
-| `FakeBI` | 笔内部分型连接得到的近似次级别笔 | `crates/czsc-core/src/bi.rs` → `czsc._native.FakeBI` | `FX` |
-| `ZS` | 中枢数据结构 | `crates/czsc-core/src/zs.rs` → `czsc._native.ZS` | `BI`, `Direction` |
-| `Freq` | K 线周期枚举（F1/F5/F15/F30/F60/D/W/M 等） | `crates/czsc-core/src/enums.rs` → `czsc._native.Freq` | 无 |
-| `Mark` | 分型标记枚举（顶/底/无） | `crates/czsc-core/src/enums.rs` → `czsc._native.Mark` | 无 |
-| `Direction` | 方向枚举（向上/向下/无） | `crates/czsc-core/src/enums.rs` → `czsc._native.Direction` | 无 |
-| `Operate` | 操作枚举（开多/开空/平多/平空等） | `crates/czsc-core/src/enums.rs` → `czsc._native.Operate` | 无 |
-| `Signal` | 信号数据结构 | `crates/czsc-core/src/signal.rs` → `czsc._native.Signal` | 无 |
-| `Event` | 事件数据结构（信号的逻辑组合：AND/OR/NOT） | `crates/czsc-trader/src/event.rs` → `czsc._native.Event` | `Signal`, `Operate` |
-| `Position` | 持仓/仓位数据结构（开仓事件+平仓事件+风控） | `crates/czsc-trader/src/position.rs` → `czsc._native.Position` | `Event`, `Operate` |
-| `BarGenerator` | 多周期 K 线合成器（基础周期→多个大级别） | `crates/czsc-trader/src/bar_generator.rs` → `czsc._native.BarGenerator` | `RawBar`, `Freq`, `freq_end_time`, `is_trading_time` |
-| `ParsedSignalDoc` | 信号文档解析结果 | `crates/czsc-signals/` → `czsc._native.ParsedSignalDoc` | 无 |
+| `CZSC` | 缠论分析主对象，管理原始 K 线、分型、笔列表 | `crates/czsc-core/src/analyze/mod.rs` → `czsc._native.CZSC` | `RawBar`, `NewBar`, `FX`, `BI`, `check_fx`, `check_bi`, `remove_include` |
+| `RawBar` | 原始 K 线数据结构 | `crates/czsc-core/src/objects/bar.rs` → `czsc._native.RawBar` | `Freq` |
+| `NewBar` | 去包含关系后的 K 线数据结构 | `crates/czsc-core/src/objects/bar.rs` → `czsc._native.NewBar` | `RawBar` |
+| `FX` | 分型（顶分型/底分型）数据结构 | `crates/czsc-core/src/objects/fx.rs` → `czsc._native.FX` | `NewBar`, `Mark` |
+| `BI` | 笔数据结构，包含力度、R²、斜率等统计量 | `crates/czsc-core/src/objects/bi.rs` → `czsc._native.BI` | `FX`, `NewBar`, `Direction`, `FakeBI` |
+| `FakeBI` | 笔内部分型连接得到的近似次级别笔 | `crates/czsc-core/src/objects/fake_bi.rs` → `czsc._native.FakeBI` | `FX` |
+| `ZS` | 中枢数据结构 | `crates/czsc-core/src/objects/zs.rs` → `czsc._native.ZS` | `BI`, `Direction` |
+| `Freq` | K 线周期枚举（F1/F5/F15/F30/F60/D/W/M 等） | `crates/czsc-core/src/objects/freq.rs` → `czsc._native.Freq` | 无 |
+| `Mark` | 分型标记枚举（顶 / 底） | `crates/czsc-core/src/objects/mark.rs` → `czsc._native.Mark` | 无 |
+| `Direction` | 方向枚举（向上 / 向下） | `crates/czsc-core/src/objects/direction.rs` → `czsc._native.Direction` | 无 |
+| `Operate` | 操作枚举（开多/开空/平多/平空等） | `crates/czsc-core/src/objects/operate.rs` → `czsc._native.Operate` | 无 |
+| `Signal` | 信号数据结构 | `crates/czsc-core/src/objects/signal.rs` → `czsc._native.Signal` | 无 |
+| `Event` | 事件数据结构（信号的逻辑组合：AND/OR/NOT） | `crates/czsc-core/src/objects/event.rs` → `czsc._native.Event` | `Signal`, `Operate` |
+| `Position` | 持仓/仓位数据结构（开仓事件+平仓事件+风控） | `crates/czsc-core/src/objects/position.rs` → `czsc._native.Position` | `Event`, `Operate` |
+| `BarGenerator` | 多周期 K 线合成器（基础周期→多个大级别） | `crates/czsc-utils/src/bar_generator.rs` → `czsc._native.BarGenerator` | `RawBar`, `Freq`, `freq_end_time`, `is_trading_time` |
+| `ParsedSignalDoc` | 信号文档解析结果 | `crates/czsc-core/src/objects/signal.rs` → `czsc._native.ParsedSignalDoc` | 无 |
 
 ---
 
@@ -63,14 +63,20 @@
 
 | API | 用途 | 实现位置 | 内部依赖 |
 |-----|------|----------|----------|
-| `check_fx` | 检查三根无包含 K 线是否构成分型 | `crates/czsc-core/src/analyze.rs` → `czsc._native.check_fx` | `NewBar`, `FX`, `Mark` |
-| `check_fxs` | 批量检查分型序列 | `crates/czsc-core/src/analyze.rs` → `czsc._native.check_fxs` | `check_fx`, `FX` |
-| `check_bi` | 检查两个分型之间是否构成笔 | `crates/czsc-core/src/analyze.rs` → `czsc._native.check_bi` | `FX`, `BI`, `NewBar` |
-| `remove_include` | 去除 K 线包含关系 | `crates/czsc-core/src/analyze.rs` → `czsc._native.remove_include` | `RawBar`, `NewBar` |
-| `freq_end_time` | 计算指定周期的 K 线结束时间 | `crates/czsc-core/src/utils.rs` → `czsc._native.freq_end_time` | `Freq` |
+| `check_fx` | 检查三根无包含 K 线是否构成分型 | `crates/czsc-core/src/analyze/utils.rs` → `czsc._native.check_fx` | `NewBar`, `FX`, `Mark` |
+| `check_fxs` | 批量检查分型序列 | `crates/czsc-core/src/analyze/utils.rs` → `czsc._native.check_fxs` | `check_fx`, `FX` |
+| `check_bi` | 从去包含后的 K 线序列识别笔 | `crates/czsc-core/src/analyze/utils.rs` → `czsc._native.check_bi` | `FX`, `BI`, `NewBar` |
+| `remove_include` | 去除 K 线包含关系 | `crates/czsc-core/src/analyze/utils.rs` → `czsc._native.remove_include` | `RawBar`, `NewBar` |
+| `check_gap_info` | 检查 K 线缺口，返回缺口字典列表 | `crates/czsc-core/src/analyze/utils.rs` → `czsc._native.check_gap_info` | `RawBar` |
+| `create_fake_bis` | 由交替的分型序列构造虚拟笔 | `crates/czsc-core/src/objects/fake_bi.rs` → `czsc._native.create_fake_bis` | `FX`, `FakeBI` |
+| `get_zs_seq` | 将连续笔划分为中枢序列 | `crates/czsc-core/src/analyze/utils.rs` → `czsc._native.get_zs_seq` | `BI`, `ZS` |
+| `is_symmetry_zs` | 判断连续笔是否构成对称中枢 | `crates/czsc-core/src/analyze/utils.rs` → `czsc._native.is_symmetry_zs` | `BI`, `ZS` |
+| `is_bis_up` | 判断连续奇数笔是否构成向上结构 | `crates/czsc-core/src/analyze/utils.rs` → `czsc._native.is_bis_up` | `BI` |
+| `is_bis_down` | 判断连续奇数笔是否构成向下结构 | `crates/czsc-core/src/analyze/utils.rs` → `czsc._native.is_bis_down` | `BI` |
+| `freq_end_time` | 计算指定周期的 K 线结束时间 | `crates/czsc-utils/src/freq_data.rs` → `czsc._native.freq_end_time` | `Freq` |
 | `get_trading_dates` | 查询闭区间内的 A 股交易日，覆盖 2010–2027，越界抛出 `ValueError` | `crates/czsc-utils/src/trading_dates.rs` → `czsc._native.get_trading_dates` | 内置日历 |
-| `is_trading_time` | 判断交易时段，A 股在快照范围内排除休市日 | `crates/czsc-utils/src/trading_time.rs` → `czsc._native.is_trading_time` | `Freq` |
-| `parse_signal_doc` | 解析信号函数的文档字符串 | `crates/czsc-signals/` → `czsc._native.parse_signal_doc` | `ParsedSignalDoc` |
+| `is_trading_time` | 判断交易时段，A 股在快照范围内排除休市日 | `crates/czsc-utils/src/trading_time.rs` → `czsc._native.is_trading_time` | 市场字符串 `market` |
+| `parse_signal_doc` | 解析信号函数的文档字符串 | `crates/czsc-core/src/objects/signal.rs` → `czsc._native.parse_signal_doc` | `ParsedSignalDoc` |
 
 ---
 
@@ -80,14 +86,14 @@
 
 | API | 用途 | 实现位置 | 内部依赖 |
 |-----|------|----------|----------|
-| `CzscSignals` | 多周期联立信号分析器（不含仓位管理） | `crates/czsc-trader/src/signals.rs` → `czsc._native.CzscSignals` | `BarGenerator`, `CZSC`, 信号函数注册表 |
+| `CzscSignals` | 多周期联立信号分析器（不含仓位管理） | `crates/czsc-trader/src/czsc_signals.rs` → `czsc._native.CzscSignals` | `BarGenerator`, `CZSC`, 信号函数注册表 |
 | `CzscTrader` | 多周期联立交易器（含仓位管理+信号） | `crates/czsc-trader/src/trader.rs` → `czsc._native.CzscTrader` | `CzscSignals`, `Position`, `Event` |
-| `generate_czsc_signals` | 在 K 线序列上批量生成信号，返回 DataFrame | `crates/czsc-trader/` → `czsc._native.generate_czsc_signals` | `BarGenerator`, `CzscTrader`, 信号函数注册表 |
-| `get_signals_config` | 将信号序列解析为信号配置列表（运行时格式） | `crates/czsc-trader/` → `czsc._native.get_signals_config` | `derive_signals_config` |
-| `get_signals_freqs` | 从信号配置中提取涉及的周期列表 | `crates/czsc-trader/` → `czsc._native.get_signals_freqs` | `derive_signals_freqs` |
-| `derive_signals_config` | 从信号 key 列表派生信号配置 | `crates/czsc-trader/` → `czsc._native.derive_signals_config` | 信号函数注册表 |
-| `derive_signals_freqs` | 从信号配置列表派生周期列表 | `crates/czsc-trader/` → `czsc._native.derive_signals_freqs` | 无 |
-| `get_unique_signals` | 从 Position 列表中提取去重的唯一信号 key | `crates/czsc-trader/` → `czsc._native.get_unique_signals` | `Position` |
+| `generate_czsc_signals` | 批量生成信号，默认返回 `list[dict]`，`df=True` 返回 DataFrame | `crates/czsc-python/src/trader/generate.rs` → `czsc._native.generate_czsc_signals` | `BarGenerator`, `CzscSignals`, 信号函数注册表 |
+| `get_signals_config` | 将信号序列解析为信号配置列表（运行时格式） | `crates/czsc-trader/src/sig_parse.rs` → `czsc._native.get_signals_config` | `derive_signals_config` |
+| `get_signals_freqs` | 从信号配置中提取涉及的周期列表 | `crates/czsc-trader/src/sig_parse.rs` → `czsc._native.get_signals_freqs` | `derive_signals_freqs` |
+| `derive_signals_config` | 从信号 key 列表派生信号配置 | `crates/czsc-python/src/trader/api.rs` → `czsc._native.derive_signals_config` | 信号函数注册表 |
+| `derive_signals_freqs` | 从信号配置列表派生周期列表 | `crates/czsc-python/src/trader/api.rs` → `czsc._native.derive_signals_freqs` | 无 |
+| `get_unique_signals` | 由 K 线和信号配置提取去重信号，少于 600 根时返回空列表 | `crates/czsc-python/src/trader/api.rs` → `czsc._native.get_unique_signals` | `generate_czsc_signals` |
 
 ---
 
@@ -143,7 +149,7 @@
 
 | API | 用途 | 实现位置 | 内部依赖 |
 |-----|------|----------|----------|
-| `format_standard_kline` | 将标准 K 线 DataFrame 转换为 `list[RawBar]` | `czsc/_format_standard_kline.py:57` | `czsc._native.{RawBar, Freq}` |
+| `format_standard_kline` | 将标准 K 线 DataFrame 转换为 `list[RawBar]`，每次按行从 0 编号 | `czsc/_format_standard_kline.py:57` | `czsc._native.{RawBar, Freq}` |
 | `resample_bars` | 将基础周期 K 线（`DataFrame` 或 `list[RawBar]`）重采样到目标周期 | `czsc/_resample_bars.py:61` | `czsc._native.{resample_bars, RawBar, Freq}` |
 
 ---
@@ -154,21 +160,24 @@ Rust 实现，位于 `crates/czsc-ta/`，通过 `czsc._native.ta.*` 暴露，顶
 
 | API | 用途 | 实现位置 | 内部依赖 |
 |-----|------|----------|----------|
-| `ema` | 指数移动平均 | `crates/czsc-ta/` → `czsc._native.ema` | 无 |
-| `sma` | 简单移动平均 | `crates/czsc-ta/` → `czsc._native.sma` | 无 |
-| `rolling_rank` | 滚动排名 | `crates/czsc-ta/` → `czsc._native.rolling_rank` | 无 |
-| `boll_positions` | 布林带位置指标 | `crates/czsc-ta/` → `czsc._native.boll_positions` | 无 |
-| `ultimate_smoother` | 终极平滑器 | `crates/czsc-ta/` → `czsc._native.ultimate_smoother` | 无 |
+| `ema` | 指数移动平均 | `crates/czsc-ta/src/python.rs` → `czsc._native.ema` | 无 |
+| `sma` | 简单移动平均 | `crates/czsc-ta/src/python.rs` → `czsc._native.sma` | 无 |
+| `rolling_rank` | 窗口末值的滚动排名；窗口不足或含 NaN 时返回 NaN | `crates/czsc-ta/src/python.rs` → `czsc._native.rolling_rank` | 无 |
+| `boll_positions` | 布林带位置指标 | `crates/czsc-ta/src/python.rs` → `czsc._native.boll_positions` | 无 |
+| `ultimate_smoother` | 终极平滑器 | `crates/czsc-ta/src/python.rs` → `czsc._native.ultimate_smoother` | 无 |
 
 ---
 
 ## 8. 探索性数据分析（EDA）
 
+`mark_cta_periods` 和 `mark_volatility` 使用未来信息，只能用于事后分析。
+截面波动率并列取平均名次，只有一个有效值或全部并列时标为中性。`q1` 或 `q2` 为 0 时关闭对应一侧标记。
+
 | API | 用途 | 实现位置 | 内部依赖 |
 |-----|------|----------|----------|
-| `monotonicity` | 单调性分析（等价于 scipy.stats.spearmanr） | `crates/czsc-core/` → `czsc._native.monotonicity` | 无（Rust 实现） |
-| `mark_cta_periods` | 【后验】标记 CTA 最容易/最难赚钱的时间段 | `czsc/utils/mark_cta_periods.py:22` | `czsc.{CZSC, Freq, format_standard_kline}` |
-| `mark_volatility` | 【后验】标记时序/截面波动率最大/最小的时间段 | `czsc/utils/mark_volatility.py:14` | 无（纯 pandas/numpy） |
+| `monotonicity` | 单调性分析（等价于 scipy.stats.spearmanr） | `crates/czsc-utils/src/monotonicity.rs` → `czsc._native.monotonicity` | 无（Rust 实现） |
+| `mark_cta_periods` | 后验 CTA 时段标记；未形成笔时标为普通时段 | `czsc/utils/mark_cta_periods.py:21` | `czsc.{CZSC, Freq, format_standard_kline}` |
+| `mark_volatility` | 后验波动率标记；`kind="cs"` 按品种计算未来窗口，再做同一时刻的截面排名 | `czsc/utils/mark_volatility.py:78` | `pandas`, `numpy`, `czsc._native._forward_std` |
 
 ---
 
@@ -210,9 +219,9 @@ Rust 实现，位于 `crates/czsc-ta/`，通过 `czsc._native.ta.*` 暴露，顶
 | API | 用途 | 实现位置 | 内部依赖 |
 |-----|------|----------|----------|
 | `dill_dump` | 使用 dill 序列化对象到文件 | `czsc/utils/io.py:7` | `dill` |
-| `dill_load` | 从文件反序列化 dill 对象 | `czsc/utils/io.py:13` | `dill` |
-| `save_json` | 将 dict 保存为 JSON 文件（UTF-8） | `czsc/utils/io.py:30` | 无 |
-| `read_json` | 从 JSON 文件读取 dict | `czsc/utils/io.py:35` | 无 |
+| `dill_load` | 从文件反序列化 dill 对象 | `czsc/utils/io.py:14` | `dill` |
+| `save_json` | 将 dict 保存为 JSON 文件（UTF-8） | `czsc/utils/io.py:33` | 无 |
+| `read_json` | 从 JSON 文件读取 dict | `czsc/utils/io.py:38` | 无 |
 
 ---
 
@@ -222,12 +231,12 @@ Rust 实现，位于 `crates/czsc-ta/`，通过 `czsc._native.ta.*` 暴露，顶
 
 | API | 用途 | 实现位置 | 内部依赖 |
 |-----|------|----------|----------|
-| `risk_free_returns` | 创建无风险收益率序列 | `czsc/utils/trade.py:17` | `get_trading_dates` |
-| `update_nxb` | 计算并添加后 N 根 bar 的累计收益列 | `czsc/utils/trade.py:33` | 无（纯 pandas） |
-| `update_bbars` | 计算并添加前 N 根 bar 的累计收益列 | `czsc/utils/trade.py:67` | 无（纯 pandas） |
-| `update_tbars` | 计算带 Event 方向信息的未来收益 | `czsc/utils/trade.py:89` | 无（纯 pandas） |
-| `resample_to_daily` | 将非日线数据转换为日线数据 | `czsc/utils/trade.py:110` | `get_trading_dates` |
-| `adjust_holding_weights` | 按固定持仓周期调整权重 | `czsc/utils/trade.py:161` | 无（纯 pandas） |
+| `risk_free_returns` | 创建无风险收益率序列 | `czsc/utils/trade.py:14` | `czsc._native._trading_date_index` |
+| `update_nxb` | 按品种计算后 N 根 bar 的累计收益；`bp=True` 时将收益率乘以 10000 | `czsc/utils/trade.py:32` | 无（纯 pandas） |
+| `update_bbars` | 计算并添加前 N 根 bar 的累计收益列 | `czsc/utils/trade.py:84` | 无（纯 pandas） |
+| `update_tbars` | 计算带 Event 方向信息的未来收益 | `czsc/utils/trade.py:106` | 无（纯 pandas） |
+| `resample_to_daily` | 将非日线数据转换为日线数据 | `czsc/utils/trade.py:127` | `czsc._native._trading_date_index`, `numpy`, `pandas` |
+| `adjust_holding_weights` | 按固定周期调仓，仅保留实际观测的时间与品种组合 | `czsc/utils/trade.py:175` | `pandas`, `numpy` |
 
 ---
 
@@ -241,8 +250,8 @@ Rust 实现，位于 `crates/czsc-ta/`，通过 `czsc._native.ta.*` 暴露，顶
 | `to_arrow` | 将 DataFrame 转换为 Arrow IPC 字节串 | `czsc/utils/__init__.py:222` | `pyarrow` |
 | `get_py_namespace` | 获取 Python 脚本文件中的 namespace | `czsc/utils/__init__.py:128` | 无 |
 | `code_namespace` | 获取 Python 代码字符串中的 namespace | `czsc/utils/__init__.py:156` | 无 |
-| `cross_sectional_ic` | 计算截面相关性（IC / ICIR） | `czsc/utils/analysis/corr.py:20` | `tqdm`, `pandas` |
-| `index_composition` | 按收益率加权合成指数 K 线 | `czsc/utils/index_composition.py:11` | 无（纯 pandas） |
+| `cross_sectional_ic` | 按 `dt_col` 计算截面 IC 和汇总统计，剔除未定义的 IC | `czsc/utils/analysis/corr.py:19` | `tqdm`, `pandas` |
+| `index_composition` | 按收益率加权合成指数；等权分母为全期有有效收益的品种数，缺失成分收益计 0 | `czsc/utils/index_composition.py:11` | 无（纯 pandas） |
 
 ---
 
@@ -250,7 +259,7 @@ Rust 实现，位于 `crates/czsc-ta/`，通过 `czsc._native.ta.*` 暴露，顶
 
 | API | 用途 | 实现位置 | 内部依赖 |
 |-----|------|----------|----------|
-| `check_kline_quality` | 综合检查多 symbol K 线数据质量（缺失值/类型/顺序/价格/成交量等） | `czsc/utils/kline_quality.py:267` | `check_missing_values`, `check_data_types`, `check_datetime_order`, `check_price_reasonableness`, `check_volume_amount`, `check_symbol_consistency`, `check_duplicate_records`, `check_extreme_values`（均为同文件内部函数） |
+| `check_kline_quality` | 综合检查多 symbol K 线数据质量（缺失值/类型/顺序/价格/成交量等） | `czsc/utils/kline_quality.py:266` | `check_missing_values`, `check_data_types`, `check_datetime_order`, `check_price_reasonableness`, `check_volume_amount`, `check_symbol_consistency`, `check_duplicate_records`, `check_extreme_values`（均为同文件内部函数） |
 
 ---
 
@@ -358,11 +367,11 @@ df = generate_symbol_kines("000001", "30分钟", "20240101", "20240601")
 
 | API | 用途 | 实现位置 |
 |-----|------|----------|
-| `__version__` | 包版本号（唯一来源：`Cargo.toml [workspace.package].version`） | `czsc/__init__.py:140` |
-| `__author__` | 作者 | `czsc/__init__.py:144` |
-| `__email__` | 邮箱 | `czsc/__init__.py:145` |
-| `__date__` | 发布日期 | `czsc/__init__.py:146` |
-| `welcome` | 打印版本号、随机格言、缓存提示 | `czsc/__init__.py:258` |
+| `__version__` | 包版本号（唯一来源：`Cargo.toml [workspace.package].version`） | `czsc/__init__.py:150` |
+| `__author__` | 作者 | `czsc/__init__.py:154` |
+| `__email__` | 邮箱 | `czsc/__init__.py:155` |
+| `__date__` | 包内日期常量（不代表当前版本发布日期） | `czsc/__init__.py:156` |
+| `welcome` | 打印版本号、随机格言、缓存提示 | `czsc/__init__.py:276` |
 
 ---
 
@@ -396,7 +405,7 @@ df = generate_symbol_kines("000001", "30分钟", "20240101", "20240601")
 | `czsc._native.signals.tas` | 技术分析指标信号（MACD/KDJ/RSI/BOLL 等） |
 | `czsc._native.signals.vol` | 成交量信号 |
 
-底层 Rust 源文件位于 `crates/czsc-signals/src/`（22 个 `.rs` 文件），信号通过 `#[signal]` 宏自动注册到 `SIGNAL_REGISTRY`。
+底层 Rust 源文件位于 `crates/czsc-signals/src/`，信号通过 `#[signal]` 宏自动注册到 `SIGNAL_REGISTRY`。
 
 **使用方式**：信号函数一般不直接调用，而是通过 `signals_config` 配置交给 `generate_czsc_signals` / `CzscTrader` / `CzscSignals` 使用。查询可用信号请参考 `signal-functions` skill 或执行 `ls crates/czsc-signals/src/`。
 
@@ -409,6 +418,6 @@ df = generate_symbol_kines("000001", "30分钟", "20240101", "20240601")
 | 类型 | 用途 | 实现位置 |
 |------|------|----------|
 | `StrategyConfig` | 策略配置 TypedDict（类型标注用） | `czsc/models.py:22` |
-| `ResearchResult` | 研究/回测结果容器（含 Arrow 字节流，提供 `signals_df()` / `pairs_df()` / `holds_df()` 方法） | `czsc/models.py:52` |
-| `ReplayResult` | 单标的回放结果容器（结构同 `ResearchResult`） | `czsc/models.py:96` |
-| `OptimizeResult` | 参数优化结果容器（含 `message` 字段） | `czsc/models.py:109` |
+| `ResearchResult` | 研究/回测结果容器（含 Arrow 字节流，提供 `signals_df()` / `pairs_df()` / `holds_df()` 方法） | `czsc/models.py:53` |
+| `ReplayResult` | 单标的回放结果容器（结构同 `ResearchResult`） | `czsc/models.py:97` |
+| `OptimizeResult` | 参数优化结果容器（含 `message` 字段） | `czsc/models.py:110` |

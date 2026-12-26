@@ -57,7 +57,7 @@ plot_czsc(chart, output="html", path="czsc.html")
 
 在浏览器打开 `czsc.html`，查看 K 线、分型与笔。此绘图方式需联网加载图表依赖。
 
-> **版本提示**：1.0.X 已迁移至 Rust 核心，与 0.9.X 不兼容。旧项目请先阅读 [迁移说明](docs/migration/cleanup-non-czsc-core.md)，或查看 [0.9.X](https://github.com/waditu/czsc/tree/v0.9.69)。
+> **版本提示**：1.0.X 已迁移至 Rust 核心，与 0.9.X 不兼容。旧项目请先阅读 [迁移说明](docs/MIGRATION_NOTES.md)，或查看 [0.9.X](https://github.com/waditu/czsc/tree/v0.9.69)。
 
 ## 使用案例
 
@@ -69,7 +69,7 @@ plot_czsc(chart, output="html", path="czsc.html")
 | 2 | [lightweight_charts 缠论可视化](https://s0cqcxuy3p.feishu.cn/wiki/VF7Gwq3N8iuplckG1Tmcmp1Qn3d) | 几行代码把缠论结构（分型/笔/线段/中枢）导出为交互式 HTML，便于分享与嵌入。 |
 | 3 | [把信号函数画到 K 线主图（plot_czsc_signals）](https://s0cqcxuy3p.feishu.cn/wiki/ULxhwFyVkiavqhkZ2Xkc0N3fnYc) | 把信号触发点叠在 K 线主图上，直观调试 signals_config 与多周期联立。 |
 | 4 | [性能基准测试：在本地复现 CZSC / CzscTrader 吞吐量](https://s0cqcxuy3p.feishu.cn/wiki/ReRfw9WUjiVgEckZbMxcT87WnRc) | 一行命令本地评估吞吐量，配套关键指标速查表，用于容量规划与加速效果核对。 |
-| 5 | [信号函数模块深入介绍](https://s0cqcxuy3p.feishu.cn/wiki/WxU8wKTBViekKbkCyKzcwa7SnJd) | 系统讲解 czsc-signals 架构与 246 个信号函数的模块划分、参数模板、信号表达示例。 |
+| 5 | [信号函数模块深入介绍](https://s0cqcxuy3p.feishu.cn/wiki/WxU8wKTBViekKbkCyKzcwa7SnJd) | 系统讲解 czsc-signals 架构与信号函数的模块划分、参数模板、信号表达示例。 |
 
 ## 进阶与开发
 
@@ -78,19 +78,19 @@ plot_czsc(chart, output="html", path="czsc.html")
 <details>
 <summary>进阶示例：多周期、信号生成、权重回测与策略研究</summary>
 
+以下片段按顺序运行，沿用快速开始中的 `frame` 和 `bars`。
+
 ### K 线合成与多级别分析
 
 ```python
-from czsc import BarGenerator, Freq
+from czsc import BarGenerator
 
-# 使用 BarGenerator 进行 K 线合成
-bg = BarGenerator(base_freq='1分钟', freqs=['5分钟', '30分钟', '日线'])
-for bar in raw_bars:
+bg = BarGenerator(base_freq="30分钟", freqs=["60分钟", "日线"])
+for bar in bars:
     bg.update(bar)
 
-# 获取各周期 K 线
-bars_5m = bg.bars['5分钟']
-bars_30m = bg.bars['30分钟']
+bars_60m = bg.bars["60分钟"]
+bars_daily = bg.bars["日线"]
 ```
 
 ### 信号生成
@@ -98,18 +98,11 @@ bars_30m = bg.bars['30分钟']
 ```python
 from czsc import generate_czsc_signals, get_signals_config, get_signals_freqs
 
-# 配置信号序列（使用 Rust 实现的信号函数）
-signals_seq = [
-    "czsc._native.signals.bar.bar_end_V230331",
-    "czsc._native.signals.cxt.cxt_bi_status_V230101",
-]
-
-# 解析信号所需的周期配置
-freqs = get_signals_freqs(signals_seq)
-config = get_signals_config(signals_seq)
-
-# 生成信号序列
-results = generate_czsc_signals(bars, signals_seq)
+# 从完整的信号条件反推配置，不能传入 Python 模块路径
+signal = "30分钟_D1_表里关系V230101_向上_任意_任意_0"
+config = get_signals_config([signal])
+freqs = get_signals_freqs(config)
+results = generate_czsc_signals(bars, signals_config=config, df=True)
 ```
 
 ### 权重回测
@@ -129,16 +122,19 @@ print(wb.stats)  # 回测统计汇总
 ### 策略研究
 
 ```python
-from czsc import run_research, run_replay
+from czsc import Event, Position, run_research, run_replay
 
-# 单品种回放
-run_replay(bars, signals_seq, pos_seq, res_path='./results/')
-
-# 批量品种研究
-run_research(symbols, signals_seq, pos_seq, res_path='./results/')
+event = Event.load({"operate": "开多", "signals_all": [signal]})
+position = Position(name="示例", symbol="000001", opens=[event], exits=[], timeout=16, stop_loss=500)
+strategy = {
+    "symbol": "000001", "base_freq": "30分钟",
+    "signals_config": config, "positions": [position.dump()],
+}
+# 研究入口接收标准行情表或 Arrow 字节，数值列使用 float64
+quotes = frame.astype({"vol": "float64", "amount": "float64"})
+research = run_research(quotes, strategy)
+replay = run_replay(quotes, strategy, res_path="./results/")
 ```
-
-
 
 </details>
 <details>
@@ -183,8 +179,8 @@ czsc (Python 包)
 | **信号生成** | `generate_czsc_signals` | 批量信号生成（Rust） |
 | **权重回测** | `WeightBacktest` | 权重序列回测（来自 wbt） |
 | **策略** | `CzscStrategyBase`, `CzscJsonStrategy` | 策略封装（Python） |
-| **模拟数据** | `generate_symbol_kines` | 测试用 K线数据（来自 wbt） |
-| **格式转换** | `format_standard_kline` | DataFrame → RawBar 列表 |
+| **模拟数据** | `czsc.mock.generate_symbol_kines` | 测试用 K线数据（来自 wbt） |
+| **格式转换** | `format_standard_kline` | DataFrame → RawBar 列表，每次调用按行从 0 编号 |
 
 </details>
 <details>
@@ -203,16 +199,13 @@ czsc (Python 包)
 
 ## 可视化（HTML 输出）
 
-可视化统一以 plotly + lightweight-charts 输出 HTML：
-
-| 模块 | 功能 |
+| 用途 | 入口 |
 |------|------|
-| `czsc.utils.plotting.kline` | 单周期 K 线 + 缠论结构（plotly Figure） |
-| `czsc.utils.plotting.weight` | 权重时序图（plotly Figure） |
-| `czsc.utils.plotting.lightweight` | lightweight-charts 自包含 HTML，多周期联立 + 信号叠加 |
-| 累计收益 / 回撤 / 月度热力图 / 综合回测概览 | 改用 `wbt.generate_backtest_report` 或直接 plotly，见 [`docs/migration/cleanup-non-czsc-core.md`](docs/migration/cleanup-non-czsc-core.md) |
+| 单周期 K 线和缠论结构 | `czsc.utils.plotting.lightweight.plot_czsc` |
+| 多周期联立和信号叠加 | `plot_czsc_trader`、`plot_czsc_signals`（同一模块） |
+| 收益、回撤和综合回测报告 | `wbt.generate_backtest_report`，见[回测报告示例](docs/examples/13_event_weight_backtest.py) |
 
-使用 `plot_czsc`、`plot_czsc_trader` 或 `plot_czsc_signals` 生成自包含 HTML 后，可直接在浏览器中打开。
+图表默认从 CDN 加载 lightweight-charts。详见[绘图示例](docs/examples/13_lightweight_charts_html.py)。
 
 </details>
 <details>
@@ -238,8 +231,10 @@ uv pip install czsc
 
 ```bash
 # 安装 Rust：https://rustup.rs/
-# 安装 maturin
-pip install maturin
+# 在虚拟环境中安装 maturin（以下激活命令适用于 macOS / Linux）
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install maturin
 
 # 克隆并构建
 git clone https://github.com/waditu/czsc.git
@@ -247,7 +242,7 @@ cd czsc
 maturin develop --release
 ```
 
-> **Rust 构建环境约束**：底层依赖 `pyo3` / `pyo3-stub-gen` 0.22 要求 Python ≥ 3.10。
+> **Rust 构建环境约束**：底层依赖 `pyo3` 0.29 / `pyo3-stub-gen` 0.23 要求 Python ≥ 3.10。
 > 当系统默认 Python 低于 3.10 时，请通过环境变量显式指定：
 >
 > ```bash
@@ -255,19 +250,19 @@ maturin develop --release
 > ```
 >
 > 否则 `cargo build` / `cargo test` 会在 `crates/czsc-python/build.rs` 提前 panic 并给出修复建议。
-> 用 `uv sync --extra dev` 走 UV 流程时，UV 会自动选择项目声明的 Python，不需要额外设置。
+> 用 `uv sync --extra test` 走 UV 流程时，UV 会自动选择项目声明的 Python，不需要额外设置。
 
 ## 开发环境搭建
 
 ```bash
 # 使用 UV 管理依赖（推荐）
-uv sync --extra dev
+uv sync --extra test
 
 # 构建 Rust 扩展（开发模式）
-maturin develop
+uv run --no-sync maturin develop
 
 # 运行测试
-uv run pytest tests/ -v
+uv run --no-sync pytest tests/ -v
 
 # 代码格式化
 uv run ruff format czsc/ tests/

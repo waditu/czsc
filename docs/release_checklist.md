@@ -10,7 +10,7 @@
 
 - [ ] **所有面向用户的 PR 已合并、关闭或显式延期**；`master` 当前 commit 即是要发布的内容
 - [ ] **CHANGELOG 已更新**：列出本次 release 的 breaking changes、新增 API、修复项；Rust 端如有签名变更必须显式标出
-- [ ] **公开 API 改名/删除已有迁移说明**：放在 `docs/migration/` 或 CHANGELOG，避免下游升级炸裂
+- [ ] **公开 API 改名/删除已有迁移说明**：放在 `docs/MIGRATION_NOTES.md` 或 CHANGELOG，避免下游升级炸裂
 
 ### 代码 vs Markdown 文档一致性（硬性检查）
 
@@ -21,7 +21,7 @@
 - [ ] **`README.md`**：安装命令、最小示例、API 调用片段、特性列表都能跑通；版本徽章/截图同步
 - [ ] **`CLAUDE.md`**：模块路径、目录结构描述与环境变量名均与当前代码一致
 - [ ] **`docs/examples/*.py`**：每个示例真实可运行（至少 `python -c` import 不报错）；删除的示例同步从 `docs/examples.md` 索引里删掉
-- [ ] **`docs/migration/`**：历史迁移说明里引用的旧 API/路径，与当前实际"已删除/已改名"的事实对齐
+- [ ] **`docs/MIGRATION_NOTES.md` 与 `docs/signal_contracts.md`**：历史迁移说明里引用的旧 API/路径，与当前实际"已删除/已改名"的事实对齐
 - [ ] **公开 docstring**：`czsc/` 顶层导出对象、`crates/*/src/lib.rs` 公开 item 的 docstring 中的代码示例可执行
 - [ ] **API 文档（飞书 / readthedocs）链接的有效性**：本次若有大规模重构，外链文档需手动确认未误导
 
@@ -134,9 +134,9 @@ CI 因 `pyo3/extension-module` 限制，只对 5 个纯 Rust crate 跑 `cargo te
 
 ---
 
-## 5. 本地 Wheel 验证（覆盖 CI smoke 盲区）
+## 5. 本地 Wheel 验证（与 CI 交叉核验）
 
-CI smoke 仅覆盖 Linux x86_64 / macOS x86_64 / macOS arm64 / Windows x64。**Linux aarch64 与 musllinux 必须本地验证**：
+`python-publish.yml` 在上传前对六个平台分别运行 Python 3.10–3.13 安装和冒烟测试（共 24 个组合），包括原生 Linux ARM64 和 Alpine x86_64。**Linux aarch64 与 musllinux 仍须本地验证**：
 
 - [ ] `uv run maturin build --release --strip` 产物可被 `pip install --no-deps` 安装并 `import czsc` 成功
 - [ ] 如本次有触及 PyO3 边界（参数 / 返回值序列化、Arrow IPC、GIL release）：用 docker `--platform linux/arm64` 或 alpine 镜像本地拉一遍 wheel 安装 + import
@@ -169,7 +169,7 @@ CI smoke 仅覆盖 Linux x86_64 / macOS x86_64 / macOS arm64 / Windows x64。**L
 ## 7. 发布后验证
 
 - [ ] PyPI 页面可见目标版本，wheel 平台齐全（6 平台 + sdist）：https://pypi.org/project/czsc/
-- [ ] crates.io 页面可见目标版本，全部 6 个 crate 都 OK（czsc-derive / czsc-signal-macros / czsc-core / czsc-ta / czsc-utils / czsc-signals / czsc-trader / czsc）
+- [ ] crates.io 页面可见目标版本，全部 8 个 crate 都 OK（czsc-derive / czsc-signal-macros / czsc-core / czsc-ta / czsc-utils / czsc-signals / czsc-trader / czsc）
 - [ ] GitHub Release 已创建，包含 wheel + sdist + sigstore 签名文件
 - [ ] 干净环境冒烟：
   ```bash
@@ -199,11 +199,11 @@ CI smoke 仅覆盖 Linux x86_64 / macOS x86_64 / macOS arm64 / Windows x64。**L
 | `pyproject.toml` 误改 `version` | 手抖去掉 `dynamic` | `build.rs` 编译期校验 |
 | Slow 测试漏跑 | 平时 CI 不跑 `--run-slow` | §4 强制本地跑 |
 | `czsc-signals` / `czsc-trader` Rust 端回归 | CI 不能 `cargo test` 这两个 crate | §3 + Python pytest 端到端覆盖 |
-| ARM/musllinux wheel 加载失败 | CI smoke 不覆盖 | §5 本地 docker 验证 |
+| ARM/musllinux wheel 加载失败 | 原生依赖或平台 ABI 不兼容 | §5 本地 Docker 验证 + 发布工作流的 ARM 和 Alpine 安装测试 |
 | Rust crates 漏发 | tag push 只触发 dry-run，真发要手动 dispatch | §6 step 4 强提醒 |
 | crates.io rate-limit | 新 crate 创建 ~1/10min | `start_layer`/`end_layer` 断点续发 |
 | PyPI 已存在版本无法覆盖 | 发布失败后误以为可重发 | §6 step 5：bump patch 重发，不要 yank |
-| 下游升级炸裂 | breaking change 没写迁移说明 | §1 CHANGELOG + `docs/migration/` |
+| 下游升级炸裂 | breaking change 没写迁移说明 | §1 CHANGELOG + `docs/MIGRATION_NOTES.md` |
 | **SemVer prerelease 被 stable 抢解析** | crates.io 同时有 `1.0.0` 与 `1.0.0-rc.*`，下游 `cargo add czsc` 会解析到 stable 而非 rc，导致依赖图错位（rc.8 实战遇到）| **必须** workspace.dependencies 全用 `version = "=<X.Y.Z>"` 严格匹配；**误发的 stable 必须 `cargo yank`**；§7 cargo check ratchet 抓得到 |
 | **pyo3 / pyo3-stub-gen / numpy 无条件硬依赖** | 纯 Rust 下游被强制拉 Python 工具链，撞上游兼容性 bug 编不出（rc.8 实战遇到） | czsc-core / czsc-utils / czsc-signals / czsc-trader 把 pyo3 系列 dep 改 `optional = true` + `[features] python = [...]`；§7 cargo check ratchet 抓得到 |
 

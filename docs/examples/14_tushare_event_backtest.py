@@ -23,7 +23,6 @@ import os
 from pathlib import Path
 
 import pandas as pd
-import tushare as ts
 from wbt import generate_backtest_report
 
 import czsc
@@ -33,7 +32,6 @@ from czsc import (
     Position,
     WeightBacktest,
 )
-from czsc.connectors.ts_connector import get_raw_bars
 
 # ---------- Tushare 配置（执行 main 前必须设置） ----------
 TUSHARE_TOKEN = os.environ.get("TUSHARE_TOKEN", "")
@@ -211,8 +209,13 @@ def main() -> None:
         raise SystemExit(
             "请先设置 TUSHARE_TOKEN：export TUSHARE_TOKEN='your_token'\n注册地址: https://tushare.pro/register"
         )
+    import tushare as ts
+
     ts.set_token(TUSHARE_TOKEN)
     czsc.set_url_token(token=TUSHARE_TOKEN, url="http://api.tushare.pro")
+
+    # 连接器在导入时初始化客户端，先设置凭证，避免导入示例时提示输入。
+    from czsc.connectors.ts_connector import get_raw_bars
 
     # 1) 用 Tushare 拉真实 30 分钟 K 线（后复权）
     print(f"[数据] 正在从 Tushare 获取 {SYMBOL} {BASE_FREQ} K 线...")
