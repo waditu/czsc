@@ -27,22 +27,12 @@ on:
         required: false
         default: false
         type: boolean
-      retry_v104:
-        description: 'Publish the unchanged v1.0.4 tag to PyPI after the macOS runner outage'
-        required: false
-        default: false
-        type: boolean
-
-# One release only. Use the corrected matrix, never package the dispatch branch.
-env:
-  RELEASE_SOURCE: ${{ inputs.retry_v104 && '7ffe4aabe6bd78c4746bb240538c31167d0da9a3' || github.sha }}
-  RELEASE_TAG: ${{ inputs.retry_v104 && 'v1.0.4' || github.ref_name }}
 
 # 同一 ref（tag）只允许一份发布流程在跑，避免并发 push 多个 tag 时
 # 互相竞争 PyPI 上传。cancel-in-progress=false：不打断已经在跑的，
 # 但新触发的同 ref 任务会排队等。
 concurrency:
-  group: publish-${{ inputs.retry_v104 && 'refs/tags/v1.0.4' || github.ref }}
+  group: publish-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -70,8 +60,6 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-        with:
-          ref: ${{ env.RELEASE_SOURCE }}
 
       - name: Set up Python 3.10
         uses: actions/setup-python@v5
@@ -131,8 +119,6 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-        with:
-          ref: ${{ env.RELEASE_SOURCE }}
 
       - name: Set up Python 3.10
         uses: actions/setup-python@v5
@@ -180,8 +166,6 @@ jobs:
     steps:
       - name: Checkout smoke script and version source
         uses: actions/checkout@v4
-        with:
-          ref: ${{ env.RELEASE_SOURCE }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -226,8 +210,6 @@ jobs:
     steps:
       - name: Checkout smoke script and version source
         uses: actions/checkout@v4
-        with:
-          ref: ${{ env.RELEASE_SOURCE }}
 
       - name: Download musllinux wheel
         uses: actions/download-artifact@v4
@@ -262,7 +244,7 @@ jobs:
   # ------------------------------------------------------------------
   publish-to-testpypi:
     name: Publish to TestPyPI
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_to_testpypi && !inputs.retry_v104
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.publish_to_testpypi == 'true'
     needs: [build-wheels, build-sdist, smoke-test, smoke-musllinux]
     runs-on: ubuntu-latest
     environment:
@@ -291,13 +273,15 @@ jobs:
           verbose: true
 
   # ------------------------------------------------------------------
-  # 5) Publish on tag push or the explicit, pinned v1.0.4 retry from master
+  # 5) Publish to PyPI on tag push
+  #
+  #    只用 push tag 触发：去掉 release.published，避免本 workflow
+  #    自己的 `gh release create` 又把 release.published 触发回来，
+  #    导致同一个版本被发布两次（第二次会因为版本已存在而失败）。
   # ------------------------------------------------------------------
   publish-to-pypi:
     name: Publish to PyPI
-    if: >-
-      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.retry_v104 && !inputs.publish_to_testpypi)
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [build-wheels, build-sdist, smoke-test, smoke-musllinux]
     runs-on: ubuntu-latest
     environment:
@@ -308,21 +292,12 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-        with:
-          ref: ${{ env.RELEASE_SOURCE }}
-
-      - name: Require the original v1.0.4 source and tag
-        if: inputs.retry_v104
-        shell: bash
-        run: |
-          test "$(git rev-parse HEAD)" = "$RELEASE_SOURCE"
-          test "$(git ls-remote --exit-code origin "refs/tags/$RELEASE_TAG" | cut -f1)" = "$RELEASE_SOURCE"
 
       - name: Extract version from tag
         id: extract_version
         shell: bash
         run: |
-          TAG_NAME="$RELEASE_TAG"
+          TAG_NAME="${GITHUB_REF#refs/tags/}"
           VERSION="${TAG_NAME#v}"
           echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -398,13 +373,11 @@ jobs:
           verbose: true
 
   # ------------------------------------------------------------------
-  # 6) Sign + create GitHub Release for the same tag
+  # 6) Sign + create GitHub Release on tag push
   # ------------------------------------------------------------------
   create-github-release:
     name: Sign and upload to GitHub Release
-    if: >-
-      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.retry_v104 && !inputs.publish_to_testpypi)
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: publish-to-pypi
     runs-on: ubuntu-latest
     permissions:
@@ -413,8 +386,6 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-        with:
-          ref: ${{ env.RELEASE_SOURCE }}
 
       - name: Download all artifacts
         uses: actions/download-artifact@v4
@@ -427,18 +398,11 @@ jobs:
           find dist-staging -type f \( -name "*.whl" -o -name "*.tar.gz" \) -exec mv {} dist/ \;
           ls -la dist/
 
-      - name: Require the original v1.0.4 source and tag
-        if: inputs.retry_v104
-        shell: bash
-        run: |
-          test "$(git rev-parse HEAD)" = "$RELEASE_SOURCE"
-          test "$(git ls-remote --exit-code origin "refs/tags/$RELEASE_TAG" | cut -f1)" = "$RELEASE_SOURCE"
-
       - name: Extract version info
         id: version_info
         shell: bash
         run: |
-          TAG_NAME="$RELEASE_TAG"
+          TAG_NAME="${GITHUB_REF#refs/tags/}"
           VERSION="${TAG_NAME#v}"
           echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -467,7 +431,6 @@ jobs:
           - 项目文档: README.md
           EOF
             gh release create "$TAG_NAME" \
-              --verify-tag \
               --title "Release $VERSION" \
               --notes-file release_notes.md \
               --draft=false \

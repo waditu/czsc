@@ -99,30 +99,13 @@ def test_release_smoke_requires_full_install_including_alpine():
 
 def test_upload_jobs_still_require_explicit_publish_events():
     jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
-    test_event = "github.event_name == 'workflow_dispatch' && inputs.publish_to_testpypi && !inputs.retry_v104"
-    release_event = (
-        "(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || "
-        "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' "
-        "&& inputs.retry_v104 && !inputs.publish_to_testpypi)"
-    )
+    test_event = "github.event_name == 'workflow_dispatch' && github.event.inputs.publish_to_testpypi == 'true'"
+    release_event = "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
     assert jobs["publish-to-testpypi"]["if"] == test_event
     assert jobs["publish-to-pypi"]["if"] == jobs["create-github-release"]["if"] == release_event
     for name in ("publish-to-testpypi", "publish-to-pypi"):
         assert set(jobs[name]["needs"]) == {"build-wheels", "build-sdist", "smoke-test", "smoke-musllinux"}
     assert jobs["create-github-release"]["needs"] == "publish-to-pypi"
-
-
-def test_retry_pins_every_checkout_and_verifies_the_original_tag():
-    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    assert "'7ffe4aabe6bd78c4746bb240538c31167d0da9a3'" in workflow["env"]["RELEASE_SOURCE"]
-    assert "'v1.0.4'" in workflow["env"]["RELEASE_TAG"]
-    for job in workflow["jobs"].values():
-        for step in job["steps"]:
-            if step.get("uses", "").startswith("actions/checkout@"):
-                assert step["with"]["ref"] == "${{ env.RELEASE_SOURCE }}"
-    for name in ("publish-to-pypi", "create-github-release"):
-        steps = workflow["jobs"][name]["steps"]
-        assert any("git ls-remote --exit-code" in step.get("run", "") for step in steps)
 
 
 def test_musl_full_install_provisions_source_build_tools_before_pip():
