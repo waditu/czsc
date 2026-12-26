@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / ".github/scripts/smoke_release_wheel.py"
@@ -64,24 +65,47 @@ def test_wrong_architecture_is_rejected(tmp_path):
     assert "Runner architecture" in result.stderr
 
 
-def test_release_smoke_covers_native_arm_and_intel_runners():
+def test_build_and_smoke_cover_the_same_five_platforms():
+    jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+    builds = jobs["build-wheels"]["strategy"]["matrix"]["platform"]
+    native = jobs["smoke-test"]["strategy"]["matrix"]
+    alpine = jobs["smoke-musllinux"]["strategy"]["matrix"]
+    platforms = {
+        ("ubuntu-latest", "x86_64", "2014"),
+        ("ubuntu-latest", "aarch64", "2014"),
+        ("macos-latest", "aarch64", ""),
+        ("windows-latest", "x64", ""),
+    }
+    musl = ("ubuntu-latest", "x86_64", "musllinux_1_2")
+
+    def target(row):
+        return row["os"], row["target"], row["manylinux"]
+
+    assert len(builds) == 5 and set(map(target, builds)) == platforms | {musl}
+    assert len(native["smoke"]) == 4 and set(map(target, native["smoke"])) == platforms
+    assert native["python"] == alpine["python"] == ["3.10", "3.11", "3.12", "3.13"]
+    runners = {target(row): row["runner"] for row in native["smoke"]}
+    assert runners["macos-latest", "aarch64", ""] == "macos-latest"
+    assert runners["ubuntu-latest", "aarch64", "2014"] == "ubuntu-24.04-arm"
+
+
+def test_release_smoke_requires_full_install_including_alpine():
     workflow = WORKFLOW.read_text(encoding="utf-8")
     smoke = workflow.split("  smoke-test:", 1)[1].split("  publish-to-testpypi:", 1)[0]
-    assert "ubuntu-24.04-arm" in smoke
-    assert "macos-15-intel" in smoke
-    assert 'python: ["3.10", "3.11", "3.12", "3.13"]' in smoke
-    assert "smoke-musllinux:" in smoke
+    assert "wheels-ubuntu-latest-x86_64-musllinux_1_2" in smoke
     assert "python:${{ matrix.python }}-alpine" in smoke
     assert "--no-deps" not in smoke
 
 
 def test_upload_jobs_still_require_explicit_publish_events():
-    workflow = WORKFLOW.read_text(encoding="utf-8")
-    assert (
-        "if: github.event_name == 'workflow_dispatch' && github.event.inputs.publish_to_testpypi == 'true'" in workflow
-    )
-    assert workflow.count("if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')") == 2
-    assert workflow.count("needs: [build-wheels, build-sdist, smoke-test, smoke-musllinux]") == 2
+    jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+    test_event = "github.event_name == 'workflow_dispatch' && github.event.inputs.publish_to_testpypi == 'true'"
+    release_event = "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
+    assert jobs["publish-to-testpypi"]["if"] == test_event
+    assert jobs["publish-to-pypi"]["if"] == jobs["create-github-release"]["if"] == release_event
+    for name in ("publish-to-testpypi", "publish-to-pypi"):
+        assert set(jobs[name]["needs"]) == {"build-wheels", "build-sdist", "smoke-test", "smoke-musllinux"}
+    assert jobs["create-github-release"]["needs"] == "publish-to-pypi"
 
 
 def test_musl_full_install_provisions_source_build_tools_before_pip():

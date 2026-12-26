@@ -246,8 +246,8 @@ gh run watch <run-id>
 
 发布成功后**必须按 `docs/release_checklist.md` §7 逐项核完**：
 
-- [ ] PyPI 页面 6 平台 + sdist 齐全
-- [ ] crates.io 6 个 crate 都 OK（czsc-derive / czsc-signal-macros / czsc-core / czsc-ta / czsc-utils / czsc-signals / czsc-trader / czsc）
+- [ ] PyPI 页面包含 `docs/release_checklist.md` §5 列出的全部 wheel 和 sdist
+- [ ] crates.io 8 个 crate 都 OK（czsc-derive / czsc-signal-macros / czsc-core / czsc-ta / czsc-utils / czsc-signals / czsc-trader / czsc）
 - [ ] GitHub Release 包含 wheel + sdist + sigstore 签名
 - [ ] **干净环境冒烟（Python）**：用 `uv venv --seed`（带 pip）创建 tmp venv 后 `pip install czsc==<X.Y.Z>` + `python -c "import czsc; print(czsc.__version__)"`。⚠️ 不要在 czsc 仓库根目录跑 —— python path 会优先加载本地 czsc/ 路径而不是 PyPI wheel，给假阳性
 - [ ] **`cargo add czsc@=<X.Y.Z>` 在干净项目 `cargo check` 真编通过**（不只是"可解析"！1.0.0-rc.8 实战教训：解析成功但 cargo check 失败）：
@@ -271,7 +271,7 @@ CHANGELOG 里 rc.2 → rc.3 → rc.4 → rc.5 是连续 4 次重发，写得很�
 | 症状 | 根因 | 修法 |
 |---|---|---|
 | `python-publish` 在 "Verify version consistency" 失败 | SemVer 与 PEP440 不一致（如 `1.0.0-rc.4` ↔ `1.0.0rc4`），workflow 拿字符串硬比 | 这个 bug 已在 rc.5 修；新出现就检查 `packaging.version.canonicalize_version` 翻译是否还在 |
-| build-wheels macOS 卡 1h+ | `macos-13` Intel runner pool 紧张 | 已切到 `macos-latest` cross-compile；不要回退 |
+| macOS 构建未分配到 runner | GitHub 托管资源不足 | 自 1.0.4 起仅发布 Apple Silicon wheel，保留 ARM64 安装测试 |
 | aarch64 manylinux2014 编译 `ring` 失败 ARM assembler 报错 | manylinux 镜像 cross-gcc 没传 `__ARM_ARCH` | 已加 `CFLAGS_aarch64_unknown_linux_gnu="-D__ARM_ARCH=8"`；不要回退 |
 | `cargo check` 本地过 CI 挂 | 本地没带 `--all-targets`，test 模块没被 typecheck | Phase 2.1 已强制 `--all-targets`；本地必跑 |
 | `rust-publish` 中途断（rate-limit） | crates.io 新 crate ≈ 1/10min | `gh workflow run rust-publish.yml -f start_layer=N`，N 是失败 layer |

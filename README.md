@@ -37,6 +37,8 @@ CZSC 是面向缠论分析与量化研究的开源工具：从 K 线出发，识
 
 需要 **Python ≥ 3.10**。优先安装预编译包，无需先搭建 Rust 开发环境。
 
+从 1.0.4 起，macOS 仅提供 Apple Silicon（ARM64）预编译包。Intel Mac 不再提供 wheel；源码构建需要 Rust 工具链，未纳入发布测试。
+
 ```bash
 pip install -U czsc
 ```

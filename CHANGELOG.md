@@ -16,6 +16,10 @@
 > **升级提示：历史结果可能变化。** 请保留旧版基准，按版本隔离缓存，重新生成受影响的信号、
 > 未来收益和后验标签，再重跑回测。不要将新旧结果拼接使用。详见[升级说明](docs/MIGRATION_NOTES.md)。
 
+### 安装平台调整
+
+- macOS 仅发布 Apple Silicon（ARM64）wheel，停止提供 Intel（x86_64）wheel。Linux、Windows 和源码包的发布范围不变。
+
 ### 修复
 
 - `format_standard_kline` 生成的 `RawBar.id` 不再全部为 0，每次调用按行从 0 递增，与 Arrow 入口一致。

@@ -136,7 +136,7 @@ CI 因 `pyo3/extension-module` 限制，只对 5 个纯 Rust crate 跑 `cargo te
 
 ## 5. 本地 Wheel 验证（与 CI 交叉核验）
 
-`python-publish.yml` 在上传前对六个平台分别运行 Python 3.10–3.13 安装和冒烟测试（共 24 个组合），包括原生 Linux ARM64 和 Alpine x86_64。**Linux aarch64 与 musllinux 仍须本地验证**：
+`python-publish.yml` 在上传前对五个平台分别运行 Python 3.10–3.13 安装和冒烟测试（共 20 个组合）：manylinux x86_64 / aarch64、musllinux x86_64、macOS ARM64、Windows x64。自 1.0.4 起不再发布 macOS Intel wheel。**Linux aarch64 与 musllinux 仍须本地验证**：
 
 - [ ] `uv run maturin build --release --strip` 产物可被 `pip install --no-deps` 安装并 `import czsc` 成功
 - [ ] 如本次有触及 PyO3 边界（参数 / 返回值序列化、Arrow IPC、GIL release）：用 docker `--platform linux/arm64` 或 alpine 镜像本地拉一遍 wheel 安装 + import
@@ -168,7 +168,7 @@ CI 因 `pyo3/extension-module` 限制，只对 5 个纯 Rust crate 跑 `cargo te
 
 ## 7. 发布后验证
 
-- [ ] PyPI 页面可见目标版本，wheel 平台齐全（6 平台 + sdist）：https://pypi.org/project/czsc/
+- [ ] PyPI 页面可见目标版本，wheel 平台与 §5 一致（5 个 wheel + 1 个 sdist）：https://pypi.org/project/czsc/
 - [ ] crates.io 页面可见目标版本，全部 8 个 crate 都 OK（czsc-derive / czsc-signal-macros / czsc-core / czsc-ta / czsc-utils / czsc-signals / czsc-trader / czsc）
 - [ ] GitHub Release 已创建，包含 wheel + sdist + sigstore 签名文件
 - [ ] 干净环境冒烟：

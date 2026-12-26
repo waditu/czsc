@@ -41,7 +41,7 @@ jobs:
   #
   #    平台覆盖：
   #      Linux  : x86_64 (manylinux2014) + aarch64 (manylinux2014) + x86_64 (musllinux_1_2)
-  #      macOS  : x86_64 (macos-13) + aarch64 (macos-14, Apple Silicon)
+  #      macOS  : aarch64 (Apple Silicon)
   #      Windows: x64
   #    abi3-py310 → 单 wheel 覆盖 3.10/3.11/3.12/3.13
   # ------------------------------------------------------------------
@@ -55,11 +55,6 @@ jobs:
           - { os: ubuntu-latest,  target: x86_64,  manylinux: '2014' }
           - { os: ubuntu-latest,  target: aarch64, manylinux: '2014' }
           - { os: ubuntu-latest,  target: x86_64,  manylinux: 'musllinux_1_2' }
-          # macOS x86_64 用 macos-latest runner cross-compile（macos-13 Intel
-          # runner pool 极度紧张，单 job 排队常 1h+ 卡 publish；macos-latest
-          # 当前指向 Apple Silicon runner，池子充裕）。Apple 工具链原生支持
-          # x86_64 cross-build，等价于 `cargo build --target x86_64-apple-darwin`。
-          - { os: macos-latest,   target: x86_64,  manylinux: '' }
           - { os: macos-latest,   target: aarch64, manylinux: '' }
           - { os: windows-latest, target: x64,     manylinux: '' }
     steps:
@@ -166,7 +161,6 @@ jobs:
         smoke:
           - { os: ubuntu-latest, runner: ubuntu-latest, target: x86_64, manylinux: '2014', machine: x86_64 }
           - { os: ubuntu-latest, runner: ubuntu-24.04-arm, target: aarch64, manylinux: '2014', machine: aarch64 }
-          - { os: macos-latest, runner: macos-15-intel, target: x86_64, manylinux: '', machine: x86_64 }
           - { os: macos-latest, runner: macos-latest, target: aarch64, manylinux: '', machine: aarch64 }
           - { os: windows-latest, runner: windows-latest, target: x64, manylinux: '', machine: AMD64 }
     steps:
@@ -427,6 +421,8 @@ jobs:
           详细变更请查看提交历史以及 \`docs/MIGRATION_NOTES.md\`。
 
           ### 安装方式
+          macOS 仅提供 Apple Silicon（ARM64）预编译包，不再提供 Intel Mac 的 wheel。
+
           \`\`\`bash
           pip install czsc==$VERSION
           \`\`\`
