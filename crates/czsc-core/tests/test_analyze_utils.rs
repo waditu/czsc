@@ -150,8 +150,28 @@ fn format_standard_kline_builds_raw_bars_from_dataframe() {
     .collect()
     .unwrap();
 
-    let bars: Vec<RawBar> = format_standard_kline(df, Freq::F30).unwrap();
+    let bars: Vec<RawBar> = format_standard_kline(df.clone(), Freq::F30).unwrap();
+    assert_eq!(bars.iter().map(|bar| bar.id).collect::<Vec<_>>(), [0, 1, 2]);
     assert_eq!(bars.len(), 3);
     assert_eq!(&*bars[0].symbol, "000001");
     assert_eq!(bars[0].freq, Freq::F30);
+
+    let mut invalid = df.clone();
+    invalid
+        .with_column(Series::new("close".into(), [Some(10.5), None, Some(10.8)]))
+        .unwrap();
+    let error = format_standard_kline(invalid, Freq::F30).unwrap_err();
+    assert!(error.to_string().contains("null values in close"));
+
+    let overflow = df
+        .lazy()
+        .with_column(
+            lit(i64::MAX)
+                .cast(DataType::Datetime(TimeUnit::Milliseconds, None))
+                .alias("dt"),
+        )
+        .collect()
+        .unwrap();
+    let error = format_standard_kline(overflow, Freq::F30).unwrap_err();
+    assert!(error.to_string().contains("dt out of nanosecond range"));
 }

@@ -5,6 +5,7 @@ create_dt: 2023/3/21 16:04
 describe: 交易相关的工具函数
 """
 
+import numpy as np
 import pandas as pd
 
 from czsc._native import _trading_date_index
@@ -31,7 +32,7 @@ def risk_free_returns(start_date="20180101", end_date="20210101", year_returns=0
 def update_nxb(df: pd.DataFrame, **kwargs) -> pd.DataFrame:
     """在给定的 df 上计算并添加后面 n 根 bar 的累计收益列
 
-    收益计量单位：BP；1倍涨幅 = 10000BP
+    默认返回收益率；bp=True 时转换为 BP，1 倍涨幅 = 10000 BP。
 
     :param df: 数据，DataFrame结构，必须包含 dt, symbol, price 列
     :param kwargs: 参数字典
@@ -52,13 +53,31 @@ def update_nxb(df: pd.DataFrame, **kwargs) -> pd.DataFrame:
     df = df.sort_values(["dt", "symbol"]).reset_index(drop=True)
 
     nseq = kwargs.get("nseq", (1, 2, 3, 5, 8, 10, 13))
-    for _symbol, dfg in df.groupby("symbol"):
-        for n in nseq:
-            dfg[f"n{n}b"] = dfg["price"].shift(-n) / dfg["price"] - 1
-            df.loc[dfg.index, f"n{n}b"] = dfg[f"n{n}b"].fillna(0)
-
-            if kwargs.get("bp", False) is True:
-                df[f"n{n}b"] = df[f"n{n}b"] * 10000
+    if df.empty:
+        return df
+    prices = df.groupby("symbol", sort=False, observed=True)["price"]
+    valid = df["symbol"].notna()
+    sizes = None
+    # groupby.shift 的缓冲区大小为品种数 × 位移。短周期保留快路径，长周期只移有足够数据的组。
+    limit = len(df) // max(prices.ngroups, 1)
+    for n in nseq:
+        if abs(n) <= limit:
+            shifted = prices.shift(-n)
+        else:
+            if sizes is None:
+                sizes = prices.transform("size")
+            eligible = sizes > abs(n)
+            if eligible.any():
+                # 每个保留组至少有 |n|+1 行，故位移缓冲区不会超过输入行数。
+                # 先筛行而不往品种列写 NaN，避免大整数代码被转换成有精度损失的浮点数。
+                subset = df.loc[eligible, ["symbol", "price"]]
+                future = subset.groupby("symbol", sort=False, observed=True)["price"].shift(-n)
+                shifted = future.reindex(df.index)
+            else:
+                # 没有任何组可以配对；保留与正常位移一致的浮点精度和可空类型。
+                shifted = df["price"].shift(len(df))
+        ret = (shifted / df["price"] - 1).fillna(0).where(valid)
+        df[f"n{n}b"] = ret * 10000 if kwargs.get("bp", False) is True else ret
     return df
 
 
@@ -117,10 +136,8 @@ def resample_to_daily(df: pd.DataFrame, sdt=None, edt=None, only_trade_date=True
     1. 首先，函数接收一个数据框`df`，以及可选的开始日期`sdt`，结束日期`edt`，和一个布尔值`only_trade_date`。
     2. 函数将`df`中的`dt`列转换为日期时间格式。如果没有提供`sdt`或`edt`，则使用`df`中的最小和最大日期作为开始和结束日期。
     3. 创建一个日期序列。如果`only_trade_date`为真，则只包含交易日期；否则，包含`sdt`和`edt`之间的所有日期。
-    4. 使用`merge_asof`函数，找到每个日期在原始`df`中对应的最近一个日期。
-    5. 创建一个映射，将每个日期映射到原始`df`中的对应行。
-    6. 对于日期序列中的每个日期，复制映射中对应的数据行，并将日期设置为当前日期。
-    7. 最后，将所有复制的数据行合并成一个新的数据框，并返回。
+    4. 按时间稳定排序，通过二分查找定位不晚于目标日的最近截面。
+    5. 一次性提取所有命中行，同一截面内保留输入顺序。
 
     :param df: 日线以上周期的数据，必须包含 dt 列
     :param sdt: 开始日期
@@ -129,35 +146,30 @@ def resample_to_daily(df: pd.DataFrame, sdt=None, edt=None, only_trade_date=True
     :return: pd.DataFrame
     """
     df["dt"] = pd.to_datetime(df["dt"]).astype("datetime64[ns]")
+    if not df["dt"].notna().any():
+        return df.iloc[:0].reset_index(drop=True)
     sdt = df["dt"].min() if not sdt else pd.to_datetime(sdt)
     edt = df["dt"].max() if not edt else pd.to_datetime(edt)
 
     # 创建日期序列
     trade_dates = _trading_date_index(sdt, edt) if only_trade_date else pd.date_range(sdt, edt, freq="D")
-    trade_dates = pd.DataFrame({"date": trade_dates})
-    trade_dates["date"] = pd.to_datetime(trade_dates["date"]).astype("datetime64[ns]")
-    trade_dates = trade_dates.sort_values("date", ascending=True).reset_index(drop=True)
-
-    # 通过 merge_asof 找到每个日期对应原始 df 中最近一个日期
-    vdt = pd.DataFrame({"dt": df["dt"].unique()})
-    trade_dates = pd.merge_asof(trade_dates, vdt, left_on="date", right_on="dt")
-    trade_dates = trade_dates.dropna(subset=["dt"]).reset_index(drop=True)
-
-    # noqa: C416 — DataFrameGroupBy.keys 是字符串属性而非方法，dict(grouper) 会把
-    # mapping 路径走崩（'str' object is not callable）。必须用显式 dict-comp。
-    dt_map = {dt: dfg for dt, dfg in df.groupby("dt")}  # noqa: C416
-    results = []
-    for row in trade_dates.to_dict("records"):
-        # 注意：这里必须进行 copy，否则默认浅拷贝导致数据异常
-        df_ = dt_map[row["dt"]].copy()
-        df_["dt"] = row["date"]
-        results.append(df_)
-
-    if not results:
-        return df.iloc[:0].copy().reset_index(drop=True)
-    dfr = pd.concat(results, ignore_index=True)
-    dfr["dt"] = pd.to_datetime(dfr["dt"]).astype("datetime64[ns]")
-    return dfr
+    dates = pd.DatetimeIndex(trade_dates).astype("datetime64[ns]").to_numpy()
+    source = df["dt"].to_numpy()
+    # 只对行号排序，不复制整个宽表；NaT 不能成为有效截面。
+    order = np.flatnonzero(~pd.isna(source))
+    order = order[np.argsort(source[order], kind="stable")]
+    times = source[order]
+    ends = times.searchsorted(dates, side="right")
+    matched = ends > 0
+    ends = ends[matched]
+    starts = times.searchsorted(times[ends - 1], side="left")
+    counts = ends - starts
+    # 展开各 [start, end) 范围，避免每天一个 DataFrame 和一次深拷贝。
+    offsets = starts - (counts.cumsum() - counts)
+    positions = np.repeat(offsets, counts) + np.arange(counts.sum())
+    result = df.take(order[positions]).reset_index(drop=True)
+    result["dt"] = np.repeat(dates[matched], counts)
+    return result
 
 
 def adjust_holding_weights(df, hold_periods=1, **kwargs):
@@ -178,18 +190,32 @@ def adjust_holding_weights(df, hold_periods=1, **kwargs):
     if hold_periods == 1:
         return df.copy()
 
-    df = df.copy()
-
-    # 每隔 hold_periods 个交易日调整一次仓位，获取调整期的时间列表 adjust_dts
-    dts = sorted(df["dt"].unique().tolist())
-    adjust_dts = dts[::hold_periods]
-
-    # 在 adjust_dts 上获取每个品种的权重，并且在 dts 上进行前向填充
-    dfs = pd.pivot_table(df, index="dt", columns="symbol", values="weight").fillna(0)
-    dfs = dfs[dfs.index.isin(adjust_dts)]
-    dfs = dfs.reindex(dts, method="ffill").fillna(0).reset_index()
-
-    # 从原始数据中获取 n1b 列，然后将 weight 列与 n1b 列进行合并
-    dfw1 = pd.melt(dfs, id_vars="dt", value_vars=dfs.columns.to_list(), var_name="symbol", value_name="weight")
-    dfw1 = pd.merge(df[["dt", "symbol", "n1b"]], dfw1, on=["dt", "symbol"], how="left")
-    return dfw1
+    # 只保存观测到的 (时间, 品种)，不构造 dates × symbols 的稠密矩阵。
+    # 去掉类别字典的排序语义，按日期值编码。不能统一转 numpy，含空值的整数纳秒会丢精度。
+    dt = df["dt"]
+    if isinstance(dt.dtype, pd.CategoricalDtype):
+        dt = dt.astype(object)
+    dates, unique_dates = pd.factorize(dt, sort=True)
+    symbols, unique_symbols = pd.factorize(df["symbol"])
+    result = df[["dt", "symbol", "n1b"]].reset_index(drop=True).copy()
+    valid = (dates >= 0) & (symbols >= 0) & df["weight"].notna().to_numpy()
+    width = len(unique_symbols)
+    keys = dates[valid] * width + symbols[valid]
+    # 与旧 pivot_table 的 mean、整行/整列全缺失时的 dropna 语义一致。
+    means = df["weight"][valid].groupby(keys, sort=False).mean().dropna()
+    if means.empty:
+        result["weight"] = np.nan
+        return result
+    present = np.zeros(len(unique_dates), dtype=bool)
+    present[means.index.to_numpy() // width] = True
+    scheduled = np.arange(len(unique_dates))[::hold_periods]
+    scheduled = scheduled[present[scheduled]]
+    # 在首个有效调仓日前，用不存在的日期编码 -1，已知品种的缺仓按 0 处理。
+    previous = np.searchsorted(scheduled, dates, side="right")
+    source = np.r_[-1, scheduled][previous]
+    values = means.reindex(source * width + symbols, fill_value=0).reset_index(drop=True)
+    # 末尾保留 False，供 factorize 返回的缺失品种编码 -1 查询。
+    known = np.zeros(width + 1, dtype=bool)
+    known[means.index.to_numpy() % width] = True
+    result["weight"] = values.where(known[symbols] & (dates >= 0))
+    return result

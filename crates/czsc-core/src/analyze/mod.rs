@@ -393,6 +393,9 @@ impl CZSC {
     #[new]
     #[pyo3(signature = (bars_raw, max_bi_num=0, min_bi_len=0))]
     pub fn new_py(bars_raw: Vec<RawBar>, max_bi_num: usize, min_bi_len: usize) -> PyResult<Self> {
+        if bars_raw.is_empty() {
+            return Err(pyo3::exceptions::PyValueError::new_err("bars_raw is empty"));
+        }
         Ok(CZSC::new(
             bars_raw,
             resolve_max_bi_num(max_bi_num),

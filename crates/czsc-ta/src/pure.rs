@@ -58,18 +58,23 @@ pub fn ultimate_smoother(price: &[f64], period: f64) -> Vec<f64> {
     us
 }
 
+/// 含 NaN 的窗口和无效窗口不返回排名；并列按首个容差内的位置计。
 pub fn rolling_rank(series: &[f64], window: usize) -> Vec<Option<usize>> {
     let len = series.len();
     let mut ranks = Vec::with_capacity(len);
     for i in 0..len {
-        if i + 1 < window {
+        if window == 0 || i + 1 < window {
             ranks.push(None);
             continue;
         }
         let start = i + 1 - window;
         let window_slice = &series[start..=i];
+        if window_slice.iter().any(|x| x.is_nan()) {
+            ranks.push(None);
+            continue;
+        }
         let mut sorted = window_slice.to_vec();
-        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        sorted.sort_by(f64::total_cmp);
         let value = series[i];
         let rank = sorted
             .iter()
@@ -1234,12 +1239,7 @@ pub fn ultimate_channel(
     let tr = true_range(high, low, &close_prev);
 
     // 计算 ATR (平均真实波幅)
-    let mut atr = vec![0.0; len];
-    // 前 period-1 个值设为 NaN (与 Pandas rolling().mean() 行为一致)
-    for i in 0..period - 1 {
-        atr[i] = f64::NAN;
-    }
-
+    let mut atr = vec![f64::NAN; len];
     if len >= period {
         // 计算第一个 ATR 值
         let mut sum = 0.0;
@@ -1255,14 +1255,16 @@ pub fn ultimate_channel(
     }
 
     // 使用终极平滑器平滑 ATR
-    let str = ultimate_smoother(&atr, (period / 2) as f64);
+    // 预热 NaN 不能参与递推，否则整条上下轨都会变成 NaN。
+    let start = (period - 1).min(len);
+    let str = ultimate_smoother(&atr[start..], (period / 2).max(1) as f64);
 
     // 计算通道
-    let mut upper = vec![0.0; len];
-    let mut lower = vec![0.0; len];
-    for i in 0..len {
-        upper[i] = midline[i] + multiplier * str[i];
-        lower[i] = midline[i] - multiplier * str[i];
+    let mut upper = vec![f64::NAN; len];
+    let mut lower = vec![f64::NAN; len];
+    for i in start..len {
+        upper[i] = midline[i] + multiplier * str[i - start];
+        lower[i] = midline[i] - multiplier * str[i - start];
     }
 
     (midline, upper, lower)
@@ -1337,14 +1339,18 @@ pub fn ultimate_bands(
     }
 
     // 使用终极平滑器平滑标准差
-    let smooth_std = ultimate_smoother(&std, smooth_period as f64);
+    // 从首个完整窗口开始平滑，保留前导 NaN 而不污染递推。
+    let start = period - 1;
+    let smooth_std = ultimate_smoother(&std[start..], smooth_period as f64);
 
     // 计算通道
-    let mut upper = vec![0.0; len];
-    let mut lower = vec![0.0; len];
-    for i in 0..len {
-        upper[i] = midline[i] + std_multiplier * smooth_std[i];
-        lower[i] = midline[i] - std_multiplier * smooth_std[i];
+    let mut upper = vec![f64::NAN; len];
+    let mut lower = vec![f64::NAN; len];
+    for i in start..len {
+        // 波动骤降时平滑器可能负过冲。只约束输出宽度，不改递推状态；clamp 保留 NaN。
+        let width = std_multiplier * smooth_std[i - start].clamp(0.0, f64::INFINITY);
+        upper[i] = midline[i] + width;
+        lower[i] = midline[i] - width;
     }
 
     (midline, upper, lower)

@@ -73,7 +73,7 @@ def format_standard_kline(df: pd.DataFrame, freq: Freq | str = Freq.F5) -> list[
               默认值 ``Freq.F5`` 仅作占位，生产环境务必显式传入正确周期。
 
     返回:
-        与输入 DataFrame 行序一致的 RawBar 列表
+        与输入 DataFrame 行序一致的 RawBar 列表；id 从 0 递增，与 Rust Arrow 入口一致
 
     异常:
         ValueError: DataFrame 缺少必需列
@@ -96,16 +96,18 @@ def format_standard_kline(df: pd.DataFrame, freq: Freq | str = Freq.F5) -> list[
 
     # 仅在 dt 列类型不匹配时做一次浅拷贝并转换，避免污染调用方的原始 DataFrame
     if df["dt"].dtype != "datetime64[ns]":
-        df = df.copy()
+        df = df.copy(deep=False)
         df["dt"] = pd.to_datetime(df["dt"])
 
     # 使用 itertuples(index=False) 而非 iterrows，可显著减少每行的属性访问开销
     # （itertuples 返回 namedtuple，字段访问是 C 层实现）
     bars: list[RawBar] = []
-    for row in df[list(required)].itertuples(index=False):
+    # 信号缓存按 id 对齐，使用行序号而非可能重复的 DataFrame 索引。
+    for i, row in enumerate(df[list(required)].itertuples(index=False)):
         bars.append(
             RawBar(
                 symbol=str(row.symbol),
+                id=i,
                 dt=row.dt,
                 freq=freq,
                 open=float(row.open),

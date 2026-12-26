@@ -23,6 +23,8 @@ def index_composition(klines, weights=None, base_point=1000, **kwagrs):
     2. 在每个时刻，按成分权重对标的收益加权计算，得到每个时刻的指数涨跌幅
     3. 用基点和每个时刻的涨跌幅计算出每个时刻的指数价
 
+    未提供权重时，按全期有有效收益的品种数等权；当期缺失的成分收益按 0 计。
+
     输出：指数K线行情
 
     :param klines: K线行情，样例如下：
@@ -62,29 +64,41 @@ def index_composition(klines, weights=None, base_point=1000, **kwagrs):
         2021-01-04 09:35:00  -0.00067244    997.897  1025222108  15351070080
         ===================  ============  ========  ==========  ===========
     """
-    klines["dt"] = pd.to_datetime(klines["dt"])
+    # 只读共享所需列，避免关闭写时复制时整表 assign 复制、合并所有因子列。
+    value = "returns" if "returns" in klines else "close"
+    klines = pd.DataFrame(
+        {
+            "dt": pd.to_datetime(klines["dt"]),
+            "symbol": klines["symbol"],
+            "vol": klines["vol"],
+            "amount": klines["amount"],
+            value: klines[value],
+        },
+        copy=False,
+    )
 
-    if "returns" not in klines.columns.tolist():
-        data = []
-        for _, kline in klines.groupby("symbol"):
-            kline = kline.sort_values("dt", ascending=True).reset_index(drop=True)
-            kline["returns"] = kline["close"].pct_change()
-            kline["returns"] = kline["returns"].fillna(0)
-            data.append(kline)
-        klines = pd.concat(data, ignore_index=True)
-
-    returns = klines.pivot_table(index="dt", columns="symbol", values="returns")
+    if "returns" not in klines:
+        # 按品种计算收益，避免为每个品种单独复制、排序并拼接子表。
+        if klines.duplicated(["symbol", "dt"]).any():
+            # 同一时刻多条报价的先后会影响 pct_change，保留旧版逐组排序的并列顺序。
+            klines = pd.concat([g.sort_values("dt") for _, g in klines.groupby("symbol")], ignore_index=True)
+        else:
+            klines = klines.dropna(subset=["symbol"]).sort_values(["symbol", "dt"])
+        klines["returns"] = klines.groupby("symbol", observed=True)["close"].pct_change().fillna(0)
 
     if weights is None:
-        weights = returns.copy()
-        weights[:] = 1 / len(returns.columns.tolist())
+        # 等权分母是全期有效品种数，而非当天有报价的数量。重复报价先取均值。
+        returns = klines.groupby(["dt", "symbol"], observed=True)["returns"].mean().dropna()
+        size = returns.index.get_level_values("symbol").nunique()
+        if not size:
+            raise ValueError("没有有效的成分收益率")
+        index_ = (returns * (1 / size)).groupby(level=0).sum().to_frame("returns")
     else:
-        weights["dt"] = pd.to_datetime(weights["dt"])
+        returns = klines.pivot_table(index="dt", columns="symbol", values="returns")
+        weights = weights.assign(dt=pd.to_datetime(weights["dt"]))
         assert weights["dt"].min() <= klines["dt"].min(), "权重调整记录的首个时刻必须小于等于成分K线首个时刻"
-        weights.set_index("dt", inplace=True)
-        weights = weights.reindex(returns.index, method="ffill", copy=True)
-
-    index_ = (returns * weights).sum(axis=1).to_frame("returns")
+        weights = weights.set_index("dt").reindex(returns.index, method="ffill")
+        index_ = (returns * weights).sum(axis=1).to_frame("returns")
     index_["price"] = base_point * (1 + index_["returns"]).cumprod()
     index_["vol"] = klines.groupby("dt")["vol"].sum()
     index_["amount"] = klines.groupby("dt")["amount"].sum()
