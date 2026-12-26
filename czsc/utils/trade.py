@@ -57,9 +57,26 @@ def update_nxb(df: pd.DataFrame, **kwargs) -> pd.DataFrame:
         return df
     prices = df.groupby("symbol", sort=False, observed=True)["price"]
     valid = df["symbol"].notna()
+    sizes = None
+    # groupby.shift 的缓冲区大小为品种数 × 位移。短周期保留快路径，长周期只移有足够数据的组。
+    limit = len(df) // max(prices.ngroups, 1)
     for n in nseq:
-        # 按品种移动，避免逐组写回整列以及每组都对前面品种重复换算 BP。
-        ret = (prices.shift(-n) / df["price"] - 1).fillna(0).where(valid)
+        if abs(n) <= limit:
+            shifted = prices.shift(-n)
+        else:
+            if sizes is None:
+                sizes = prices.transform("size")
+            eligible = sizes > abs(n)
+            if eligible.any():
+                # 每个保留组至少有 |n|+1 行，故位移缓冲区不会超过输入行数。
+                # 先筛行而不往品种列写 NaN，避免大整数代码被转换成有精度损失的浮点数。
+                subset = df.loc[eligible, ["symbol", "price"]]
+                future = subset.groupby("symbol", sort=False, observed=True)["price"].shift(-n)
+                shifted = future.reindex(df.index)
+            else:
+                # 没有任何组可以配对；保留与正常位移一致的浮点精度和可空类型。
+                shifted = df["price"].shift(len(df))
+        ret = (shifted / df["price"] - 1).fillna(0).where(valid)
         df[f"n{n}b"] = ret * 10000 if kwargs.get("bp", False) is True else ret
     return df
 
@@ -174,8 +191,11 @@ def adjust_holding_weights(df, hold_periods=1, **kwargs):
         return df.copy()
 
     # 只保存观测到的 (时间, 品种)，不构造 dates × symbols 的稠密矩阵。
-    # 使用整数编码而不是 datetime64.tolist()，避免 ns 时间被转换为整数。
-    dates, unique_dates = pd.factorize(df["dt"], sort=True)
+    # 去掉类别字典的排序语义，按日期值编码。不能统一转 numpy，含空值的整数纳秒会丢精度。
+    dt = df["dt"]
+    if isinstance(dt.dtype, pd.CategoricalDtype):
+        dt = dt.astype(object)
+    dates, unique_dates = pd.factorize(dt, sort=True)
     symbols, unique_symbols = pd.factorize(df["symbol"])
     result = df[["dt", "symbol", "n1b"]].reset_index(drop=True).copy()
     valid = (dates >= 0) & (symbols >= 0) & df["weight"].notna().to_numpy()

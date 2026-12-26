@@ -37,6 +37,56 @@ def test_holding_duplicate_missing_and_sparse_panel():
     )
 
 
+@pytest.mark.parametrize("ordered", [True, False])
+def test_holding_uses_chronology_not_category_order(ordered):
+    df = sample(5).assign(weight=[0.1, 0.2, 0.3, 0.4, 0.5], n1b=0.0).reset_index(drop=True)
+    df["dt"] = pd.Categorical(df.dt, categories=df.dt.iloc[::-1], ordered=ordered)
+    before = czsc.adjust_holding_weights(df, 2)
+    pd.testing.assert_series_equal(before.dt, df.dt)
+    np.testing.assert_allclose(before.weight, [0.1, 0.1, 0.3, 0.3, 0.5])
+    # 修改未来的调仓权重，不能改变此前的持仓。
+    df.loc[2, "weight"] = 0.99
+    after = czsc.adjust_holding_weights(df, 2)
+    pd.testing.assert_frame_equal(before.iloc[:2], after.iloc[:2])
+    np.testing.assert_allclose(after.weight, [0.1, 0.1, 0.99, 0.99, 0.5])
+
+
+def test_holding_does_not_round_nullable_nanosecond_keys():
+    df = sample(4).assign(weight=[0.1, 0.2, 0.3, 0.4], n1b=0.0)
+    ns = df.dt.iloc[0].value
+    df["dt"] = pd.array([ns, ns + 1, ns + 2, None], dtype="Int64")
+    np.testing.assert_allclose(czsc.adjust_holding_weights(df, 2).weight, [0.1, 0.1, 0.3, np.nan], equal_nan=True)
+
+
+def test_nxb_sparse_horizons_bound_the_group_shift_buffer(monkeypatch):
+    # 只有一个长序列，其余品种各一行；仅检查缓冲区的规模，不依赖机器可用内存。
+    df = sample(40).reset_index(drop=True)
+    df["symbol"] = pd.Categorical(["A"] * 12 + [f"S{i}" for i in range(27)] + [None])
+    df["price"] = df.close.astype("Float32")
+    group_type = type(df.groupby("symbol", observed=True)["price"])
+    shift = group_type.shift
+
+    def bounded_shift(group, periods, *args, **kwargs):
+        assert group.ngroups * abs(periods) <= len(df)
+        return shift(group, periods, *args, **kwargs)
+
+    monkeypatch.setattr(group_type, "shift", bounded_shift)
+    periods = (1, 8, 12, 2000, -8)
+    out = czsc.update_nxb(df, nseq=periods, bp=True)
+    for n in periods:
+        expected = (df.price.iloc[:12].shift(-n) / df.price.iloc[:12] - 1).fillna(0) * 10000
+        col = out[f"n{n}b"]
+        pd.testing.assert_series_equal(col.iloc[:12], expected, check_names=False)
+        assert col.iloc[12:-1].eq(0).all() and pd.isna(col.iloc[-1])
+
+
+def test_nxb_sparse_integer_symbols_keep_their_identity():
+    data = sample(28).assign(symbol=[2**54, 2**54 + 1] * 8 + list(range(12)), price=np.arange(1.0, 29.0))
+    out = czsc.update_nxb(data, nseq=(5,))
+    expected = (data.groupby("symbol").price.shift(-5) / data.price - 1).fillna(0)
+    np.testing.assert_allclose(out.n5b, expected)
+
+
 def test_weighted_index_does_not_consume_input_dates():
     d = sample().assign(returns=0.01)
     w = d[["dt"]].iloc[::2].assign(S=0.5)
