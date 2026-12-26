@@ -9,17 +9,11 @@ import loguru
 import numpy as np
 import pandas as pd
 
+from czsc._native import _forward_std
 
-class _SymbolWindow(pd.api.indexers.BaseIndexer):
-    """限制滚动窗口左边界，保证每个品种都从空的方差累加器开始。"""
-
-    def get_window_bounds(self, num_values=0, min_periods=None, center=None, closed=None, step=None):
-        end = np.arange(1, num_values + 1, dtype=np.int64)
-        start = end - self.window_size
-        # index_array 保存各品种首行位置。不能只屏蔽跨组结果，否则浮点余差会打破并列。
-        start[self.index_array] = self.index_array
-        np.maximum.accumulate(start, out=start)
-        return start, end
+# 合并顺序不同会产生浮点余差。绝对容差覆盖接近零的波动率，较大值按比例比较。
+_VOL_ATOL = 1e-12
+_VOL_RTOL = 1e-12
 
 
 def _forward_volatility(df, window):
@@ -31,6 +25,8 @@ def _forward_volatility(df, window):
         raise ValueError("window 必须为非负整数")
 
     volatility = np.full(len(df), np.nan)
+    if window < 2:
+        return volatility
     # 一段 window 期收益需要 window + 1 个收盘价。跳过短序列和缺失的品种代码。
     counts = np.bincount(codes[codes >= 0])
     rows = np.flatnonzero((codes >= 0) & (counts[codes] > window))
@@ -43,16 +39,48 @@ def _forward_volatility(df, window):
     close = df["close"].take(order).reset_index(drop=True)
     returns = close.pct_change(fill_method=None)
     returns.iloc[starts] = np.nan
-    windows = _SymbolWindow(index_array=starts, window_size=window)
-    volatility[order] = returns.rolling(windows).std().shift(-window).to_numpy()
+    # 分块合并窗口内的前后两段，避免已滑出的大幅涨跌污染低波动窗口。
+    values = returns.to_numpy(dtype=np.float64, na_value=np.nan)
+    volatility[order] = _forward_std(np.ascontiguousarray(values), window)
     return volatility
+
+
+def _volatility_bounds(values, new_day):
+    """同日内按降序分组，组内所有波动率都须与组首近似相等。"""
+    tolerance = _VOL_ATOL + _VOL_RTOL * values
+    tied = ~new_day & (values[:-1] - values[1:] <= tolerance[:-1])
+    # 近似相等不具有传递性。仅当连续并列的首尾已超出容差，才需要按组首重新切分。
+    if (tied[:-1] & tied[1:]).any():
+        starts, ends = np.flatnonzero(np.diff(tied, prepend=False, append=False)).reshape(-1, 2).T
+        chained = values[starts] - values[ends] > tolerance[starts]
+        for start, end in zip(starts[chained], ends[chained], strict=True):
+            anchor = start
+            for i in range(start + 2, end + 1):
+                if values[anchor] - values[i] > tolerance[anchor]:
+                    tied[i - 1] = False
+                    anchor = i
+    return np.r_[0, np.flatnonzero(~tied) + 1, len(values)]
+
+
+def _volatility_groups(dt, vol, rows):
+    """按日期、波动率降序分组，返回排序行号及每个并列组的日内起点、组大小、当日有效数。"""
+    days, _ = dt.array.take(rows).factorize()
+    # 输入已按日期排序，日内重排不改变 days 序列。
+    rows = rows[np.lexsort((-vol[rows], days))]
+    new_day = days[1:] != days[:-1]
+    bounds = _volatility_bounds(vol[rows], new_day)
+    day_bounds = np.r_[0, np.flatnonzero(new_day) + 1, len(rows)]
+    days = days[bounds[:-1]]
+    offset = bounds[:-1] - day_bounds[days]
+    return rows, offset, np.diff(bounds), np.diff(day_bounds)[days]
 
 
 def mark_volatility(df: pd.DataFrame, kind="ts", **kwargs):
     """【后验，有未来信息，不能用于实盘】标记时序/截面波动率最大/最小的N个时间段
 
     :param df: 标准K线数据，必须包含 dt, symbol, open, close, high, low, vol, amount 列
-    :param kind: 波动率类型，'ts' 表示时序波动率，'cs' 表示截面波动率。截面并列取平均排名，
+    :param kind: 波动率类型，'ts' 表示时序波动率，'cs' 表示截面波动率。截面按波动率降序排列，
+        与组首在浮点容差内（rtol=atol=1e-12）视为并列，取平均排名；
         仅一个有效值或全部并列时标为中性；比例为 0 时不标记对应的极端组。
     :param kwargs:
 
@@ -113,22 +141,18 @@ def mark_volatility(df: pd.DataFrame, kind="ts", **kwargs):
     elif kind == "cs":
         dfr = df.sort_values(["dt", "symbol"])
         vol = _forward_volatility(dfr, window)
-        valid = np.flatnonzero(~np.isnan(vol))
+        valid = np.flatnonzero(np.isfinite(vol) & ~dfr["dt"].array.isna())
         high = np.zeros(len(dfr), dtype=bool)
         low = np.zeros(len(dfr), dtype=bool)
-        if len(valid):
-            # 仅对有效截面排名。并列取平均秩，避免大量并列的最低组被选入前 q1。
-            values = vol[valid]
-            groups = pd.Series(values).groupby(dfr["dt"].array.take(valid), sort=False, observed=True)
-            rank = groups.rank(method="average", ascending=False, pct=True).to_numpy()
-            maximum = groups.transform("max").to_numpy()
-            minimum = groups.transform("min").to_numpy()
-            distinct = maximum > minimum
-            # 小截面即使没有跨过阈值，也保留真正的极值组；相等时两端均不选。
+        if len(valid) > 1 and (q1 or q2):
+            rows, offset, size, count = _volatility_groups(dfr["dt"], vol, valid)
+            # 每组占据第 offset+1 到 offset+size 名，排名和极值判断共用同一组边界。
+            rank = (offset + (size + 1) / 2) / count
+            distinct = size < count
             if q1 > 0:
-                high[valid] = distinct & ((rank <= q1) | (values == maximum))
+                high[rows] = np.repeat(distinct & ((rank <= q1) | (offset == 0)), size)
             if q2 > 0:
-                low[valid] = distinct & ((rank > 1 - q2) | (values == minimum))
+                low[rows] = np.repeat(distinct & ((rank > 1 - q2) | (offset + size == count)), size)
 
         dfr["is_max_volatility"] = high.astype(int)
         dfr["is_min_volatility"] = low.astype(int)

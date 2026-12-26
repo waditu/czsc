@@ -6,10 +6,22 @@
 //! 调用。除非启用 `python` feature（numpy-bound 条目则需要
 //! `rust-numpy`），否则所有 wrapper 都处于休眠状态。
 
+use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3_stub_gen::derive::gen_stub_pyfunction;
 
 use crate::{mixed, pure};
+
+#[pyfunction]
+#[gen_stub_pyfunction]
+fn _forward_std<'py>(
+    py: Python<'py>,
+    returns: PyReadonlyArray1<'py, f64>,
+    window: usize,
+) -> PyResult<Bound<'py, PyArray1<f64>>> {
+    Ok(crate::volatility::forward_std(returns.as_slice()?, window).into_pyarray(py))
+}
 
 #[pyfunction]
 fn ultimate_smoother(close: Vec<f64>, period: f64) -> Vec<f64> {
@@ -260,6 +272,9 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         exponential_smoothing,
         holt_winters,
     );
+
+    // 截面波动率内部内核，不加入公开的 ta 算子。
+    parent.add_function(wrap_pyfunction!(_forward_std, parent)?)?;
 
     // numpy-bound 条目
     ta.add_function(wrap_pyfunction!(

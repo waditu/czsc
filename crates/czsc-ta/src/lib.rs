@@ -9,6 +9,9 @@
 
 pub mod pure;
 
+#[cfg(any(feature = "rust-numpy", test))]
+mod volatility;
+
 #[cfg(feature = "rust-numpy")]
 pub mod mixed;
 

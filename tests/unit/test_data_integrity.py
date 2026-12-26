@@ -82,6 +82,55 @@ def test_volatility_resets_rolling_variance_between_symbols():
     assert czsc.mark_volatility(df, kind="cs", window=20).is_mid_volatility.eq(1).all()
 
 
+@pytest.mark.parametrize("window", [3, 20])
+def test_volatility_ties_ignore_history_before_the_window(window):
+    data = czsc.mock.generate_symbol_kines("A", "日线", "20220101", "20230101", seed=382).iloc[:100]
+    if window == 3:
+        data = data.iloc[:5].assign(close=[100.0, 100.0, 101.0, 102.0, 103.0])
+    # B 比 A 晚一天上市，重叠区间内未来收益完全相同；保留重复行索引。
+    df = pd.concat([data, data.iloc[1:].assign(symbol="B")])
+    out = czsc.mark_volatility(df, kind="cs", window=window)
+    assert out.is_mid_volatility.eq(1).all()
+    assert not out[["is_max_volatility", "is_min_volatility"]].any().any()
+
+
+def test_volatility_small_moves_after_a_large_return():
+    # 旧收益从方差中做减法时，残差会超过 1e-12，不能靠加宽并列容差来掩盖。
+    a = sample(5).assign(symbol="A", close=[90.0, 100.0, 100.01, 100.02, 100.03])
+    df = pd.concat([a, a.iloc[1:].assign(symbol="B")])
+    assert czsc.mark_volatility(df, kind="cs", window=3).is_mid_volatility.eq(1).all()
+
+
+def test_volatility_near_ties_share_rank_but_real_differences_survive():
+    data = sample(5)
+    prices = np.array([100.0, 100.0, 101.0, 102.0, 103.0])
+    # A、B 在第 2 天并列第 2、3 名，平均秩 2.5/5；C 的波动率仅略高，仍应独占最高组。
+    df = pd.concat(
+        [
+            data.assign(symbol="A", close=prices),
+            data.iloc[1:].assign(symbol="B", close=prices[1:]),
+            data.assign(symbol="C", close=prices - [0, 0, 0, 0, 1e-8]),
+            data.assign(symbol="D", close=100.0),
+            data.assign(symbol="E", close=100.0),
+        ]
+    )
+    out = czsc.mark_volatility(df, kind="cs", window=3, q1=0.4, q2=0.4)
+    day = out[out.dt == data.dt.iloc[1]]
+    assert day.loc[day.is_max_volatility == 1, "symbol"].tolist() == ["C"]
+    assert day.loc[day.is_mid_volatility == 1, "symbol"].tolist() == ["A", "B"]
+    assert day.loc[day.is_min_volatility == 1, "symbol"].tolist() == ["D", "E"]
+
+
+def test_volatility_tie_cannot_bridge_distinct_extremes():
+    data = sample(3)
+    # 相邻差约为 7.8e-13，但最高和最低之间超过 1e-12，不能将整个截面视作并列。
+    df = pd.concat([data.assign(symbol=s, close=[1.0, 1.0, 1 + i * 1.1e-12]) for i, s in enumerate("ABC")])
+    out = czsc.mark_volatility(df, kind="cs", window=2)
+    first = out[out.dt == data.dt.iloc[0]]
+    assert first.loc[first.is_max_volatility == 1, "symbol"].tolist() == ["B", "C"]
+    assert first.loc[first.is_min_volatility == 1, "symbol"].tolist() == ["A"]
+
+
 def test_volatility_sparse_windows_match_per_symbol_reference():
     data = pd.concat([sample(n, i).assign(symbol=str(i)) for i, n in enumerate([31, 25, 17, 10, 3])])
     data.iloc[8, data.columns.get_loc("close")] = np.nan
