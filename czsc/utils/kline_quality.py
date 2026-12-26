@@ -112,8 +112,7 @@ def check_datetime_order(df):
     if not dt_sorted:
         results["dt_order"] = "日期时间未按升序排列"
         # 标记不按顺序的行
-        sorted_df = df.sort_values("dt").reset_index(drop=True)
-        mismatched = df[df["dt"] != sorted_df["dt"]]
+        mismatched = df[df["dt"].array != df["dt"].sort_values().array]
         problem_rows = pd.concat([problem_rows, mismatched], ignore_index=True)
     else:
         results["dt_order"] = "日期时间按升序排列"
@@ -295,7 +294,7 @@ def check_kline_quality(df):
         # 逐个检查
         symbol_issues["missing_values"] = check_missing_values(group_sorted)
         symbol_issues["type_mismatches"] = check_data_types(group_sorted)
-        symbol_issues["datetime_order"] = check_datetime_order(group_sorted)
+        symbol_issues["datetime_order"] = check_datetime_order(group)
         symbol_issues["price_reasonableness"] = check_price_reasonableness(group_sorted)
         symbol_issues["volume_amount"] = check_volume_amount(group_sorted)
         symbol_issues["symbol_consistency"] = check_symbol_consistency(group_sorted)

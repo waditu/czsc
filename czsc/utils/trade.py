@@ -31,7 +31,7 @@ def risk_free_returns(start_date="20180101", end_date="20210101", year_returns=0
 def update_nxb(df: pd.DataFrame, **kwargs) -> pd.DataFrame:
     """在给定的 df 上计算并添加后面 n 根 bar 的累计收益列
 
-    收益计量单位：BP；1倍涨幅 = 10000BP
+    默认返回收益率；bp=True 时转换为 BP，1 倍涨幅 = 10000 BP。
 
     :param df: 数据，DataFrame结构，必须包含 dt, symbol, price 列
     :param kwargs: 参数字典
@@ -52,13 +52,14 @@ def update_nxb(df: pd.DataFrame, **kwargs) -> pd.DataFrame:
     df = df.sort_values(["dt", "symbol"]).reset_index(drop=True)
 
     nseq = kwargs.get("nseq", (1, 2, 3, 5, 8, 10, 13))
-    for _symbol, dfg in df.groupby("symbol"):
-        for n in nseq:
-            dfg[f"n{n}b"] = dfg["price"].shift(-n) / dfg["price"] - 1
-            df.loc[dfg.index, f"n{n}b"] = dfg[f"n{n}b"].fillna(0)
-
-            if kwargs.get("bp", False) is True:
-                df[f"n{n}b"] = df[f"n{n}b"] * 10000
+    if df.empty:
+        return df
+    prices = df.groupby("symbol", sort=False, observed=True)["price"]
+    valid = df["symbol"].notna()
+    for n in nseq:
+        # 按品种移动，避免逐组写回整列以及每组都对前面品种重复换算 BP。
+        ret = (prices.shift(-n) / df["price"] - 1).fillna(0).where(valid)
+        df[f"n{n}b"] = ret * 10000 if kwargs.get("bp", False) is True else ret
     return df
 
 

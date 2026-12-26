@@ -124,3 +124,36 @@ fn true_range_matches_input_length() {
         assert!(*v >= 0.0, "true_range 必须非负，实际为 {v}");
     }
 }
+
+#[test]
+fn rank_recovers_when_nan_leaves_window() {
+    let values = [1., 1. + 1e-9, f64::NAN, 2., 3.];
+    assert_eq!(
+        rolling_rank(&values, 2),
+        vec![None, Some(1), None, None, Some(2)]
+    );
+    assert_eq!(rolling_rank(&values, 0), vec![None; 5]);
+}
+
+#[test]
+fn recursive_bands_start_after_warmup() {
+    use czsc_ta::pure::{ultimate_bands, ultimate_channel};
+    let c = series(60);
+    let h: Vec<_> = c.iter().map(|v| v + 1.).collect();
+    let l: Vec<_> = c.iter().map(|v| v - 1.).collect();
+    let (mid, hi, lo) = ultimate_channel(&h, &l, &c, 20, 2.);
+    assert!(hi[..19].iter().all(|v| v.is_nan()));
+    for i in 19..60 {
+        assert!((hi[i] - mid[i] - 4.).abs() < 1e-10);
+        assert!((mid[i] - lo[i] - 4.).abs() < 1e-10);
+    }
+    let (_, hi, _) = ultimate_channel(&h, &l, &c, 100, 2.);
+    assert!(hi.iter().all(|v| v.is_nan()));
+    let (mid, hi, lo) = ultimate_bands(&c, 20, 2., 10);
+    assert!(lo[..19].iter().all(|v| v.is_nan()));
+    let sd = (0.01_f64 * 20. * 21. / 12.).sqrt();
+    for i in 19..60 {
+        assert!((hi[i] - mid[i] - 2. * sd).abs() < 1e-10);
+        assert!((mid[i] - lo[i] - 2. * sd).abs() < 1e-10);
+    }
+}

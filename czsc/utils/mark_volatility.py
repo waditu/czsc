@@ -15,7 +15,7 @@ def mark_volatility(df: pd.DataFrame, kind="ts", **kwargs):
     """【后验，有未来信息，不能用于实盘】标记时序/截面波动率最大/最小的N个时间段
 
     :param df: 标准K线数据，必须包含 dt, symbol, open, close, high, low, vol, amount 列
-    :param kind: 波动率类型，'ts' 表示时序波动率，'cs' 表示截面波动率
+    :param kind: 波动率类型，'ts' 表示时序波动率，'cs' 表示截面波动率。截面仅一个有效值或全部并列时标为中性。
     :param kwargs:
 
         - copy: 是否复制数据
@@ -78,18 +78,26 @@ def mark_volatility(df: pd.DataFrame, kind="ts", **kwargs):
         # 截面波动率：在每个时间点比较不同股票之间的波动率
         # 首先计算各个股票的波动率
         df = df.sort_values(["dt", "symbol"]).copy()
-        df["volatility"] = df.groupby("symbol")["close"].pct_change().rolling(window=window).std().shift(-window)
+        df["volatility"] = df.groupby("symbol", sort=False, observed=True)["close"].transform(
+            lambda close: close.pct_change().rolling(window=window).std().shift(-window)
+        )
 
         # 对每个时间点的不同股票进行排序
         df["volatility_rank"] = df.groupby("dt")["volatility"].rank(method="min", ascending=False, pct=True)
         df["is_max_volatility"] = np.where(df["volatility_rank"] <= q1, 1, 0)
         df["is_min_volatility"] = np.where(df["volatility_rank"] > 1 - q2, 1, 0)
 
-        if df["is_max_volatility"].sum() == 0:
-            df["is_max_volatility"] = np.where(df["volatility_rank"] == df["volatility_rank"].max(), 1, 0)
-
-        if df["is_min_volatility"].sum() == 0:
-            df["is_min_volatility"] = np.where(df["volatility_rank"] == df["volatility_rank"].min(), 1, 0)
+        # 小截面没有品种达到阈值时，降序百分位最小的是高波动，最大的是低波动。
+        ranks = df.groupby("dt")["volatility_rank"]
+        high = ranks.transform("min")
+        low = ranks.transform("max")
+        # 当日仅一个有效值或全部并列时，无法区分高低，统一标记为中性。
+        distinct = low > high
+        df.loc[~distinct, ["is_max_volatility", "is_min_volatility"]] = 0
+        if q1 > 0:
+            df.loc[distinct & (high > q1) & (df["volatility_rank"] == high), "is_max_volatility"] = 1
+        if q2 > 0:
+            df.loc[distinct & (low <= 1 - q2) & (df["volatility_rank"] == low), "is_min_volatility"] = 1
 
         # 如果 is_max_volatility 和 is_min_volatility 都为 0，则标记为 is_mid_volatility
         df["is_mid_volatility"] = np.where((df["is_max_volatility"] == 0) & (df["is_min_volatility"] == 0), 1, 0)

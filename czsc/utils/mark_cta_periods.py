@@ -75,6 +75,13 @@ def mark_cta_periods(df: pd.DataFrame, **kwargs):
                     "power_volume": bi.power_volume,
                 }
             )
+        if not bi_stats:
+            for name in ("best", "worst"):
+                for direction in ("", "up_", "down_"):
+                    dfg[f"is_{name}_{direction}period"] = 0
+            dfg["is_normal_period"] = 1
+            rows.append(dfg)
+            continue
         bi_stats = pd.DataFrame(bi_stats)
 
         bi_stats["power_price_rank"] = (
@@ -142,8 +149,8 @@ def mark_cta_periods(df: pd.DataFrame, **kwargs):
     dfr = pd.concat(rows, ignore_index=True)
     if verbose:
         logger.info(
-            f"处理完成，最易赚钱时间覆盖率：{dfr['is_best_period'].value_counts()[1] / len(dfr):.2%}, "
-            f"最难赚钱时间覆盖率：{dfr['is_worst_period'].value_counts()[1] / len(dfr):.2%}"
+            f"处理完成，最易赚钱时间覆盖率：{dfr['is_best_period'].mean():.2%}, "
+            f"最难赚钱时间覆盖率：{dfr['is_worst_period'].mean():.2%}"
         )
 
     return dfr

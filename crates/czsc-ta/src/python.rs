@@ -6,6 +6,7 @@
 //! 调用。除非启用 `python` feature（numpy-bound 条目则需要
 //! `rust-numpy`），否则所有 wrapper 都处于休眠状态。
 
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::{mixed, pure};
@@ -57,13 +58,26 @@ fn mid_positions(series: Vec<f64>, n: usize) -> Vec<f64> {
 }
 
 #[pyfunction]
-fn double_sma_positions(series: Vec<f64>, n: usize, m: usize) -> Vec<f64> {
-    pure::double_sma_positions(&series, n, m)
+fn double_sma_positions(series: Vec<f64>, n: usize, m: usize) -> PyResult<Vec<f64>> {
+    if !series.is_empty() && n != 0 && m != 0 && n >= m {
+        return Err(PyValueError::new_err("短周期必须小于长周期"));
+    }
+    Ok(pure::double_sma_positions(&series, n, m))
 }
 
 #[pyfunction]
-fn triple_sma_positions(series: Vec<f64>, m1: usize, m2: usize, m3: usize) -> Vec<i32> {
-    pure::triple_sma_positions(&series, m1, m2, m3)
+fn triple_sma_positions(series: Vec<f64>, m1: usize, m2: usize, m3: usize) -> PyResult<Vec<i32>> {
+    if !series.is_empty()
+        && m1 != 0
+        && m2 != 0
+        && m3 != 0
+        && !(m1 < m2 && m2 < m3 && m3 <= series.len())
+    {
+        return Err(PyValueError::new_err(
+            "必须满足 m1 < m2 < m3 <= series 长度",
+        ));
+    }
+    Ok(pure::triple_sma_positions(&series, m1, m2, m3))
 }
 
 #[pyfunction]
@@ -120,8 +134,11 @@ fn ema(
 }
 
 #[pyfunction]
-fn true_range(high: Vec<f64>, low: Vec<f64>, close_prev: Vec<f64>) -> Vec<f64> {
-    pure::true_range(&high, &low, &close_prev)
+fn true_range(high: Vec<f64>, low: Vec<f64>, close_prev: Vec<f64>) -> PyResult<Vec<f64>> {
+    if high.len() != low.len() || high.len() != close_prev.len() {
+        return Err(PyValueError::new_err("high、low、close_prev 长度必须相同"));
+    }
+    Ok(pure::true_range(&high, &low, &close_prev))
 }
 
 #[pyfunction]
@@ -141,8 +158,13 @@ fn ultimate_channel(
     close: Vec<f64>,
     period: usize,
     multiplier: f64,
-) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
-    pure::ultimate_channel(&high, &low, &close, period, multiplier)
+) -> PyResult<(Vec<f64>, Vec<f64>, Vec<f64>)> {
+    if high.len() != low.len() || high.len() != close.len() {
+        return Err(PyValueError::new_err("high、low、close 长度必须相同"));
+    }
+    Ok(pure::ultimate_channel(
+        &high, &low, &close, period, multiplier,
+    ))
 }
 
 #[pyfunction]
@@ -163,8 +185,18 @@ fn ultimate_oscillator(
     short_period: usize,
     med_period: usize,
     long_period: usize,
-) -> Vec<f64> {
-    pure::ultimate_oscillator(&high, &low, &close, short_period, med_period, long_period)
+) -> PyResult<Vec<f64>> {
+    if high.len() != low.len() || high.len() != close.len() {
+        return Err(PyValueError::new_err("high、low、close 长度必须相同"));
+    }
+    Ok(pure::ultimate_oscillator(
+        &high,
+        &low,
+        &close,
+        short_period,
+        med_period,
+        long_period,
+    ))
 }
 
 #[pyfunction]

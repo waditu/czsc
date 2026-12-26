@@ -482,6 +482,14 @@ pub fn format_standard_kline(df: DataFrame, freq: Freq) -> Result<Vec<RawBar>, A
     // 获取时间单位信息
     let time_unit = dt_col.time_unit();
 
+    // 拒绝空单元格，避免下面的逐行 get 在 Python 入口触发 PanicException。
+    for col in ["dt", "open", "close", "high", "low", "vol", "amount"] {
+        if df.column(col)?.null_count() > 0 {
+            return Err(AnalyzeErorr::Unexpected(anyhow::anyhow!(
+                "null values in {col}"
+            )));
+        }
+    }
     let len = df.height();
     let mut bars = Vec::with_capacity(len);
     for i in 0..len {
@@ -489,13 +497,13 @@ pub fn format_standard_kline(df: DataFrame, freq: Freq) -> Result<Vec<RawBar>, A
         let ts = dt_col.phys.get(i).unwrap();
         // 根据时间单位转换为纳秒
         let ns = match time_unit {
-            TimeUnit::Milliseconds => ts * 1_000_000,
-            TimeUnit::Microseconds => ts * 1_000,
-            TimeUnit::Nanoseconds => ts,
-        };
+            TimeUnit::Milliseconds => ts.checked_mul(1_000_000),
+            TimeUnit::Microseconds => ts.checked_mul(1_000),
+            TimeUnit::Nanoseconds => Some(ts),
+        }
+        .context("dt out of nanosecond range")?;
         let dt_utc = DateTime::<Utc>::from_timestamp_nanos(ns);
 
-        // TODO 是否检查df有没有Nan?
         let bar = RawBarBuilder::default()
             .symbol(symbol_col.get(i).unwrap_or(""))
             .id(i as i32)

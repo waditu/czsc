@@ -109,8 +109,11 @@ impl ZS {
 #[cfg_attr(feature = "python", pymethods)]
 impl ZS {
     #[new]
-    fn new_py(bis: Vec<BI>) -> Self {
-        Self::new(bis)
+    fn new_py(bis: Vec<BI>) -> PyResult<Self> {
+        if bis.is_empty() {
+            return Err(pyo3::exceptions::PyValueError::new_err("bis is empty"));
+        }
+        Ok(Self::new(bis))
     }
 
     /// 获取构成中枢的笔列表
