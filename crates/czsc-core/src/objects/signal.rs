@@ -559,15 +559,10 @@ impl PySignal {
         let self_score = self.inner.score;
 
         // Python版本匹配逻辑
-        if score >= self_score
+        Ok(score >= self_score
             && (v1 == self_v1 || self_v1 == "任意")
             && (v2 == self_v2 || self_v2 == "任意")
-            && (v3 == self_v3 || self_v3 == "任意")
-        {
-            return Ok(true);
-        }
-
-        Ok(false)
+            && (v3 == self_v3 || self_v3 == "任意"))
     }
 
     /// 获取Signal的完整字符串表示

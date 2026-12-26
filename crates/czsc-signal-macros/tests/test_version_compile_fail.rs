@@ -8,8 +8,22 @@ fn longer_terminal_digit_sequences_fail_compilation() {
         .parent()
         .unwrap()
         .to_path_buf();
-    let macro_library = std::fs::read_dir(&dependencies)
-        .unwrap()
+    // Cargo 旧布局将测试和宏库放在同一 deps 目录；新布局按编译单元
+    // 分开存放在 build/<package>/<hash>/out，只查本包的相邻输出目录。
+    let mut dirs = vec![dependencies.clone()];
+    if dependencies.ends_with("out")
+        && let Some(package) = dependencies.ancestors().nth(2)
+        && package.ends_with(env!("CARGO_PKG_NAME"))
+    {
+        dirs = std::fs::read_dir(package)
+            .unwrap()
+            .map(|entry| entry.unwrap().path().join("out"))
+            .filter(|dir| dir.is_dir())
+            .collect();
+    }
+    let macro_library = dirs
+        .iter()
+        .flat_map(|dir| std::fs::read_dir(dir).unwrap())
         .map(|entry| entry.unwrap().path())
         .filter(|path| {
             path.file_name()
