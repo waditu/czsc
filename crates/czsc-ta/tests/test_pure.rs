@@ -157,3 +157,16 @@ fn recursive_bands_start_after_warmup() {
         assert!((mid[i] - lo[i] - 2. * sd).abs() < 1e-10);
     }
 }
+
+#[test]
+fn ultimate_bands_cannot_invert_when_volatility_collapses() {
+    use czsc_ta::pure::ultimate_bands;
+    let mut close = vec![100.; 100];
+    close[35..].fill(110.);
+    let (mid, hi, lo) = ultimate_bands(&close, 20, 2., 10);
+    for i in 19..close.len() {
+        assert!(lo[i] <= mid[i] && mid[i] <= hi[i], "inverted band at {i}");
+    }
+    // 平滑器负过冲时宽度应归零，而不是取绝对值、制造额外波动。
+    assert_eq!(hi[57], lo[57]);
+}

@@ -1347,8 +1347,10 @@ pub fn ultimate_bands(
     let mut upper = vec![f64::NAN; len];
     let mut lower = vec![f64::NAN; len];
     for i in start..len {
-        upper[i] = midline[i] + std_multiplier * smooth_std[i - start];
-        lower[i] = midline[i] - std_multiplier * smooth_std[i - start];
+        // 波动骤降时平滑器可能负过冲。只约束输出宽度，不改递推状态；clamp 保留 NaN。
+        let width = std_multiplier * smooth_std[i - start].clamp(0.0, f64::INFINITY);
+        upper[i] = midline[i] + width;
+        lower[i] = midline[i] - width;
     }
 
     (midline, upper, lower)

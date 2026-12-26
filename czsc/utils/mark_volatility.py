@@ -1,7 +1,6 @@
 """标记时序/截面波动率最大/最小的时间段（后验工具，不可用于实盘）。
 
-2026-05-17 PR-B 起，本函数从 ``czsc/eda.py`` 拆分为独立文件，承袭原有
-DataFrame 输入输出约定，行为完全不变。
+2026-05-17 PR-B 起，本函数从 ``czsc/eda.py`` 拆分为独立文件。
 """
 
 from __future__ import annotations
@@ -11,11 +10,50 @@ import numpy as np
 import pandas as pd
 
 
+class _SymbolWindow(pd.api.indexers.BaseIndexer):
+    """限制滚动窗口左边界，保证每个品种都从空的方差累加器开始。"""
+
+    def get_window_bounds(self, num_values=0, min_periods=None, center=None, closed=None, step=None):
+        end = np.arange(1, num_values + 1, dtype=np.int64)
+        start = end - self.window_size
+        # index_array 保存各品种首行位置。不能只屏蔽跨组结果，否则浮点余差会打破并列。
+        start[self.index_array] = self.index_array
+        np.maximum.accumulate(start, out=start)
+        return start, end
+
+
+def _forward_volatility(df, window):
+    """输入按时间排好序，返回按行位置对齐的未来 window 期收益标准差。"""
+    codes, symbols = pd.factorize(df["symbol"])
+    if len(symbols) < 2:
+        raise ValueError(f"品种数量太少(仅 {len(symbols)})，无法计算截面波动率")
+    if not isinstance(window, (int, np.integer)) or window < 0:
+        raise ValueError("window 必须为非负整数")
+
+    volatility = np.full(len(df), np.nan)
+    # 一段 window 期收益需要 window + 1 个收盘价。跳过短序列和缺失的品种代码。
+    counts = np.bincount(codes[codes >= 0])
+    rows = np.flatnonzero((codes >= 0) & (counts[codes] > window))
+    if not len(rows):
+        return volatility
+
+    # 同品种连续存放，保留时间顺序。每组首个收益置空，使跨组窗口永远不满。
+    order = rows[np.argsort(codes[rows], kind="stable")]
+    starts = np.r_[0, np.flatnonzero(np.diff(codes[order])) + 1]
+    close = df["close"].take(order).reset_index(drop=True)
+    returns = close.pct_change(fill_method=None)
+    returns.iloc[starts] = np.nan
+    windows = _SymbolWindow(index_array=starts, window_size=window)
+    volatility[order] = returns.rolling(windows).std().shift(-window).to_numpy()
+    return volatility
+
+
 def mark_volatility(df: pd.DataFrame, kind="ts", **kwargs):
     """【后验，有未来信息，不能用于实盘】标记时序/截面波动率最大/最小的N个时间段
 
     :param df: 标准K线数据，必须包含 dt, symbol, open, close, high, low, vol, amount 列
-    :param kind: 波动率类型，'ts' 表示时序波动率，'cs' 表示截面波动率。截面仅一个有效值或全部并列时标为中性。
+    :param kind: 波动率类型，'ts' 表示时序波动率，'cs' 表示截面波动率。截面并列取平均排名，
+        仅一个有效值或全部并列时标为中性；比例为 0 时不标记对应的极端组。
     :param kwargs:
 
         - copy: 是否复制数据
@@ -34,7 +72,7 @@ def mark_volatility(df: pd.DataFrame, kind="ts", **kwargs):
     assert 0.4 >= q2 >= 0.0, "q2 必须在 0.4 和 0.0 之间"
     assert kind in ["ts", "cs"], "kind 必须是 'ts' 或 'cs'"
 
-    if kwargs.get("copy", True):
+    if kind == "ts" and kwargs.get("copy", True):
         df = df.copy()
 
     verbose = kwargs.get("verbose", False)
@@ -70,39 +108,31 @@ def mark_volatility(df: pd.DataFrame, kind="ts", **kwargs):
 
             rows.append(dfg)
 
-        dfr = pd.concat(rows, ignore_index=True)
+        dfr = pd.concat(rows, ignore_index=True).drop(columns=["volatility", "volatility_rank"])
 
     elif kind == "cs":
-        if df["symbol"].nunique() < 2:
-            raise ValueError(f"品种数量太少(仅 {df['symbol'].nunique()})，无法计算截面波动率")
-        # 截面波动率：在每个时间点比较不同股票之间的波动率
-        # 首先计算各个股票的波动率
-        df = df.sort_values(["dt", "symbol"]).copy()
-        df["volatility"] = df.groupby("symbol", sort=False, observed=True)["close"].transform(
-            lambda close: close.pct_change().rolling(window=window).std().shift(-window)
-        )
+        dfr = df.sort_values(["dt", "symbol"])
+        vol = _forward_volatility(dfr, window)
+        valid = np.flatnonzero(~np.isnan(vol))
+        high = np.zeros(len(dfr), dtype=bool)
+        low = np.zeros(len(dfr), dtype=bool)
+        if len(valid):
+            # 仅对有效截面排名。并列取平均秩，避免大量并列的最低组被选入前 q1。
+            values = vol[valid]
+            groups = pd.Series(values).groupby(dfr["dt"].array.take(valid), sort=False, observed=True)
+            rank = groups.rank(method="average", ascending=False, pct=True).to_numpy()
+            maximum = groups.transform("max").to_numpy()
+            minimum = groups.transform("min").to_numpy()
+            distinct = maximum > minimum
+            # 小截面即使没有跨过阈值，也保留真正的极值组；相等时两端均不选。
+            if q1 > 0:
+                high[valid] = distinct & ((rank <= q1) | (values == maximum))
+            if q2 > 0:
+                low[valid] = distinct & ((rank > 1 - q2) | (values == minimum))
 
-        # 对每个时间点的不同股票进行排序
-        df["volatility_rank"] = df.groupby("dt")["volatility"].rank(method="min", ascending=False, pct=True)
-        df["is_max_volatility"] = np.where(df["volatility_rank"] <= q1, 1, 0)
-        df["is_min_volatility"] = np.where(df["volatility_rank"] > 1 - q2, 1, 0)
-
-        # 小截面没有品种达到阈值时，降序百分位最小的是高波动，最大的是低波动。
-        ranks = df.groupby("dt")["volatility_rank"]
-        high = ranks.transform("min")
-        low = ranks.transform("max")
-        # 当日仅一个有效值或全部并列时，无法区分高低，统一标记为中性。
-        distinct = low > high
-        df.loc[~distinct, ["is_max_volatility", "is_min_volatility"]] = 0
-        if q1 > 0:
-            df.loc[distinct & (high > q1) & (df["volatility_rank"] == high), "is_max_volatility"] = 1
-        if q2 > 0:
-            df.loc[distinct & (low <= 1 - q2) & (df["volatility_rank"] == low), "is_min_volatility"] = 1
-
-        # 如果 is_max_volatility 和 is_min_volatility 都为 0，则标记为 is_mid_volatility
-        df["is_mid_volatility"] = np.where((df["is_max_volatility"] == 0) & (df["is_min_volatility"] == 0), 1, 0)
-
-        dfr = df
+        dfr["is_max_volatility"] = high.astype(int)
+        dfr["is_min_volatility"] = low.astype(int)
+        dfr["is_mid_volatility"] = (~(high | low)).astype(int)
 
     else:
         raise ValueError(f"kind 必须是 'ts' 或 'cs'，当前值为 {kind}")
@@ -118,5 +148,4 @@ def mark_volatility(df: pd.DataFrame, kind="ts", **kwargs):
             f"低波动覆盖率：{min_volatility_pct:.2%}"
         )
 
-    dfr.drop(columns=["volatility", "volatility_rank"], inplace=True)
     return dfr

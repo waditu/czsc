@@ -60,6 +60,47 @@ def test_volatility_does_not_assign_both_extremes_when_only_one_symbol_is_valid(
     assert (got.is_min_volatility + got.is_max_volatility + got.is_mid_volatility).eq(1).all()
 
 
+@pytest.mark.parametrize("moving", [1, 9])
+@pytest.mark.parametrize("q1, q2", [(0.3, 0.3), (0, 0.4), (0.4, 0)])
+def test_partial_volatility_ties_are_exclusive(moving, q1, q2):
+    data = sample(10)
+    # 保留重复的行索引，覆盖一个极端值与九个并列值的两种方向。
+    df = pd.concat(
+        [data.assign(symbol=str(i), close=np.tile([100.0, 105.0], 5) if i < moving else 100.0) for i in range(10)]
+    )
+    out = czsc.mark_volatility(df, kind="cs", window=3, q1=q1, q2=q2)
+    assert (out.is_min_volatility + out.is_max_volatility + out.is_mid_volatility).eq(1).all()
+    active = out.dt < data.dt.iloc[-3]
+    np.testing.assert_array_equal(out.is_max_volatility, active & (out.symbol.astype(int) < moving) & (q1 > 0))
+    np.testing.assert_array_equal(out.is_min_volatility, active & (out.symbol.astype(int) >= moving) & (q2 > 0))
+
+
+def test_volatility_resets_rolling_variance_between_symbols():
+    # 边界只置一个 NaN 而不重置方差累加器，会把两个完全相同的序列排出高低。
+    data = sample(120)
+    df = pd.concat([data.assign(symbol=s) for s in "ABC"]).sample(frac=1, random_state=11)
+    assert czsc.mark_volatility(df, kind="cs", window=20).is_mid_volatility.eq(1).all()
+
+
+def test_volatility_sparse_windows_match_per_symbol_reference():
+    data = pd.concat([sample(n, i).assign(symbol=str(i)) for i, n in enumerate([31, 25, 17, 10, 3])])
+    data.iloc[8, data.columns.get_loc("close")] = np.nan
+    out = czsc.mark_volatility(data.sample(frac=1, random_state=3), kind="cs", window=5, q1=0.25, q2=0.25)
+    # 不足六行的组、含缺失价格的窗口和每个品种最后五行不参与当日排名。
+    ref = out.groupby("symbol").close.transform(lambda s: s.pct_change(fill_method=None).rolling(5).std().shift(-5))
+    daily = ref.groupby(out.dt)
+    distinct = daily.transform("max") > daily.transform("min")
+    # 此样本每日最多四个有效品种，25% 阈值只选两端极值。
+    np.testing.assert_array_equal(out.is_max_volatility, distinct & (ref == daily.transform("max")))
+    np.testing.assert_array_equal(out.is_min_volatility, distinct & (ref == daily.transform("min")))
+
+
+def test_ultimate_bands_keep_order_after_price_step():
+    mid, upper, lower = np.array(ta.ultimate_bands([100.0] * 35 + [110.0] * 65, 20, 2.0, 10))
+    assert np.isfinite([mid[19:], upper[19:], lower[19:]]).all()
+    assert (upper[19:] >= mid[19:]).all() and (lower[19:] <= mid[19:]).all()
+
+
 def test_short_series_without_bis_is_normal():
     assert czsc.mark_cta_periods(sample(2), verbose=True).is_normal_period.eq(1).all()
 
