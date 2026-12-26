@@ -64,7 +64,18 @@ def index_composition(klines, weights=None, base_point=1000, **kwagrs):
         2021-01-04 09:35:00  -0.00067244    997.897  1025222108  15351070080
         ===================  ============  ========  ==========  ===========
     """
-    klines = klines.assign(dt=pd.to_datetime(klines["dt"]))
+    # 只读共享所需列，避免关闭写时复制时整表 assign 复制、合并所有因子列。
+    value = "returns" if "returns" in klines else "close"
+    klines = pd.DataFrame(
+        {
+            "dt": pd.to_datetime(klines["dt"]),
+            "symbol": klines["symbol"],
+            "vol": klines["vol"],
+            "amount": klines["amount"],
+            value: klines[value],
+        },
+        copy=False,
+    )
 
     if "returns" not in klines:
         # 按品种计算收益，避免为每个品种单独复制、排序并拼接子表。

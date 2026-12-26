@@ -98,6 +98,37 @@ def test_weighted_index_does_not_consume_input_dates():
     np.testing.assert_allclose(czsc.index_composition(d).returns, 0.005)
 
 
+@pytest.mark.parametrize("precomputed", [False, True])
+@pytest.mark.parametrize("weighted", [False, True])
+@pytest.mark.parametrize("duplicates", [False, True])
+def test_index_ignores_unrelated_factor_columns(monkeypatch, precomputed, weighted, duplicates):
+    data = sample(10)[["dt", "symbol", "close", "vol", "amount"]]
+    weights = data[["dt"]].iloc[::2].assign(S=0.25, T=0.75) if weighted else None
+    narrow = pd.concat([data, data.assign(symbol="T", close=data.close[::-1].to_numpy())])
+    if duplicates:
+        narrow = pd.concat([narrow, data.iloc[:2].assign(close=data.close.iloc[:2] * 1.01)])
+    narrow["dt"] = narrow.dt.astype(str)
+    if precomputed:
+        narrow["returns"] = np.arange(len(narrow)) / 1000
+        narrow = narrow.drop(columns="close")
+    expected = czsc.index_composition(narrow, weights=weights)
+    wide = narrow.copy()
+    for i in range(32):
+        wide[f"factor_{i}"] = float(i)
+    original = wide.copy()
+
+    # 不依赖机器的内存阈值；未开启写时复制时，整表 assign 会深拷贝并合并所有因子列。
+    copy = pd.DataFrame.copy
+
+    def bounded_copy(frame, deep=True):
+        assert frame is not wide or deep is False
+        return copy(frame, deep=deep)
+
+    monkeypatch.setattr(pd.DataFrame, "copy", bounded_copy)
+    pd.testing.assert_frame_equal(czsc.index_composition(wide, weights=weights), expected)
+    pd.testing.assert_frame_equal(wide, original)
+
+
 @pytest.mark.parametrize("periods", [2, 5, 40])
 def test_sparse_panels_match_dense_reference(periods):
     rng = np.random.default_rng(507)
